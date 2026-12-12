@@ -27,7 +27,8 @@ def _local_part(row):
     return row if len(local) == len(cells) else replace(row, depends_on=",".join(local))
 
 
-def project_cards(project, text, *, bind, task_header=None, resolve_dependencies=None) -> tuple[Card, ...]:
+def project_cards(project, text, *, bind, task_header=None, resolve_dependencies=None,
+                  preview_only=False) -> tuple[Card, ...]:
     """Bind each live Markdown row in source order without granting authority.
 
     Supply common_shape(workspace).task_header for a custom pack. The trusted
@@ -36,6 +37,8 @@ def project_cards(project, text, *, bind, task_header=None, resolve_dependencies
     Local dependencies are additive. A checked box alone never proves closure.
     Optional resolve_dependencies(card, row) maps the entire mixed or prose
     clause to additional task refs and/or condition objects. None means CHECK.
+    Only a read-only preview can report a missing evidence link as a blocking
+    annotation instead of refusing the entire input.
     """
     if not canonical_scope(project).startswith("project:"):
         raise ValueError("expected a canonical project reference")
@@ -50,7 +53,8 @@ def project_cards(project, text, *, bind, task_header=None, resolve_dependencies
         raise ValueError(f"{project}: missing tasks or ambiguous task header")
     ids = Counter(row.task_id for row in rows if row.well_formed and row.task_id)
     local_rows = rows if resolve_dependencies is None else tuple(map(_local_part, rows))
-    errors = _task_contract_errors(local_rows, f"{project}/tasks.md", ids)
+    warnings = {} if preview_only else None
+    errors = _task_contract_errors(local_rows, f"{project}/tasks.md", ids, evidence_warnings=warnings)
     if errors:
         raise errors[0]
 
@@ -86,6 +90,8 @@ def project_cards(project, text, *, bind, task_header=None, resolve_dependencies
         if task in deps:
             raise ValueError(f"{task}: task cannot depend on itself")
         closed = row.progress.startswith("[x]")
+        if warnings and row.line in warnings:
+            errors = (*errors, warnings[row.line])
         if closed and card.terminal_evidence is None:
             errors = (*errors, "checked progress requires verified closure")
         cards.append(replace(card, dependencies=tuple(dict.fromkeys(deps)),

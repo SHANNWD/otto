@@ -11,7 +11,7 @@ python3 -m otto.dispatch_preview --project project:first
 python3 -m otto.dispatch_preview --lane lane:continuing --release release:current
 ```
 
-This reads the original rows and reports their sources, routes, dependencies, proof requirements and unresolved conditions. It needs no provider or running coordinator. Preview cannot authorize work. The rest of this guide is for the host maintainer.
+This reads the original rows and reports their sources, routes, dependencies, proof requirements and unresolved conditions. It needs no provider or running coordinator. A checked row with plain URLs in place of a Markdown evidence link stays visible in preview with a warning. The live reader still requires the link and independently verified closure. If a host maintains lane membership outside Otto relationships, have its trusted lane reader select each project and compare the project previews with the host's exact task IDs and source rows. Preserve the host's lane limits and unresolved conditions. Preview cannot authorize work. The rest of this guide is for the host maintainer.
 
 ## Run the isolated dispatcher
 

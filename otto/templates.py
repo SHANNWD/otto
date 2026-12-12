@@ -525,8 +525,10 @@ def _has_evidence_link(progress: str) -> bool:
     return False
 
 
-def _task_contract_errors(rows: tuple[TaskRow, ...], path: str,
-                          ids: Counter) -> list[LocatedError]:
+def _task_contract_errors(
+    rows: tuple[TaskRow, ...], path: str, ids: Counter, *,
+    evidence_warnings: dict[int, str] | None = None,
+) -> list[LocatedError]:
     errors = []
     seen = set()
     for row in rows:
@@ -557,7 +559,11 @@ def _task_contract_errors(rows: tuple[TaskRow, ...], path: str,
         if not re.match(r"^\[(?: |x)\](?:\s|$)", row.progress):
             report("Progress must start with [ ] or [x]")
         elif row.progress.startswith("[x]") and not _has_evidence_link(row.progress[3:]):
-            report("completed Progress must link to evidence")
+            message = "completed Progress must link to evidence"
+            if evidence_warnings is None:
+                report(message)
+            else:
+                evidence_warnings[row.line] = message
     return errors
 
 

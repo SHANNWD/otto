@@ -76,6 +76,19 @@ class DispatchPreviewTests(unittest.TestCase):
         self.assertNotIn("ready", second)
         self.assertEqual(before, {p: p.read_bytes() for p in Path(".").rglob("*") if p.is_file()})
 
+    def test_external_progress_remains_visible_without_granting_closure(self):
+        for text in ("merged abc123 proof https://example.org/runs/42", "done"):
+            with self.subTest(progress=text):
+                self.tasks.write_text(TASKS.replace("[proof](report.md)", text))
+                first, second = self.run_preview("--lane", "lane:build")["tasks"]
+                self.assertEqual(first["progress"], "[x] " + text)
+                self.assertIn("completed Progress must link to evidence", first["annotations"])
+                self.assertIn("checked progress requires verified closure", first["annotations"])
+                self.assertIn(first["task"], second["dependencies"])
+                self.assertNotIn("ready", first)
+        self.tasks.write_text(TASKS.replace("[x]", "[X]"))
+        self.refused("Progress must start", "--project", "project:demo")
+
     def test_missing_and_ambiguous_scopes(self):
         self.refused("unknown project", "--project", "project:nope")
         self.refused("not found", "--lane", "lane:nope")

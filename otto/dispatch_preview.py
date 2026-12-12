@@ -36,7 +36,7 @@ def _project_rows(workspace, record, header):
                             "proof": row.proof, "progress": row.progress})
 
     cards = project_cards(str(record.ref), _read(path, where), task_header=header,
-                          bind=describe, resolve_dependencies=lambda card, row: None)
+                          bind=describe, resolve_dependencies=lambda card, row: None, preview_only=True)
     return [{"task": c.task, "source": c.source, **c.fields, "dependencies": c.dependencies,
              "annotations": c.readiness_errors} for c in cards]
 
