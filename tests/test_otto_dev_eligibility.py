@@ -90,6 +90,34 @@ class EligibilityTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "owner"):
                     self.check(project, row, "X")
 
+    def test_dt5_trial_requires_verified_approval_and_normal_gates(self):
+        role, project = "transitions-dispatch-manager", "declared-transitions"
+        args = (self.root, role, project, "DT-5", "N")
+
+        def write(prereq, trial):
+            self.pack(project, ("DT-3c", "N", "—", prereq), ("DT-5", "N", "DT-3c", trial))
+
+        write(OPEN, OPEN)
+        with self.assertRaisesRegex(ValueError, "unmet dependency DT-3c"):
+            eligible(*args, trial_approved=True)
+        write(DONE, OPEN)
+        for value in (False, None, "true", 1):
+            with self.assertRaisesRegex(ValueError, "owner"):
+                eligible(*args, trial_approved=value)
+        self.assertIsNone(eligible(*args, trial_approved=True))
+        with self.assertRaisesRegex(ValueError, "route"):
+            eligible(*args[:-1], "X", trial_approved=True)
+        write(DONE, DONE)
+        with self.assertRaisesRegex(ValueError, "open task"):
+            eligible(*args, trial_approved=True)
+
+    def test_dt5_approval_cannot_travel_to_other_rows(self):
+        role = "transitions-dispatch-manager"
+        for project, row in (("declared-transitions", "DT-7"), (TD, "TD-5b"), (TD, "TD-5a")):
+            self.pack(project, (row, "N", "—", OPEN))
+            with self.assertRaisesRegex(ValueError, "only.*DT-5"):
+                eligible(self.root, role, project, row, "N", trial_approved=True)
+
     def test_wrong_role_route_unknown_and_review(self):
         self.pack(TD, ("TD-1a", "N", "—", OPEN), ("RS1", "S", "—", OPEN),
                   ("R", "S", "—", OPEN))

@@ -51,6 +51,8 @@ Membership is authored in each lane brief's Relationships table.
 
 Preserve each holder, charge and proof. R.4 continues with its resumed author and dispatcher through delivery and release. Check unresolved interventions at the next ordinary slot. A cursor advance cannot acknowledge a request or authorize a resume. Keep all existing owner holds, including Templates implementation.
 
+**Astrid landing authority, 12 December.** [The owner assigned all astrid-dev merges to the Astrid lead](https://github.com/banodoco/otto/issues/174#issuecomment-7653065956). Otto may prepare DT-5 in a private disposable checkout. This resolves the landing question for that trial. Keep separate consumer, publication and live cutover decisions with their owners.
+
 ### Programmatic dispatch development lane
 
 [Programmatic dispatch](dispatch-mechanism/briefs/programmatic-dispatch.md) tests the reusable handoff in disposable projects and supplies the development adapter. It has no production queue or package gate.

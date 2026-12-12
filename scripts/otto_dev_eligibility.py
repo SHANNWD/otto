@@ -43,15 +43,23 @@ def _cards(coord, project):
             project_cards("project:" + project, text, bind=describe)}
 
 
-def eligible(coord: Path, role: str, project: str, row: str, route: str) -> None:
-    """Reject non-author work and unresolved prerequisites. Never reserve a task."""
+def eligible(coord: Path, role: str, project: str, row: str, route: str, *,
+             trial_approved: bool = False) -> None:
+    """Reject non-author work and unresolved prerequisites. Never reserve a task.
+
+    The caller may set trial_approved only after verifying the pinned owner
+    receipt for isolated DT-5 preparation. Astrid's lead retains all merges.
+    """
     if role not in LANES or project not in LANES[role][1]:
         raise ValueError("project outside assigned lane")
     if row in _FINDINGS:
         raise ValueError("review stops require the separate review budget procedure")
     if (project, row) in _INCUMBENTS:
         raise ValueError("reconcile the original assignment, no fresh author")
-    if row in _OWNER.get(project, ()):
+    if trial_approved is not False and (
+            trial_approved is not True or (project, row) != ("declared-transitions", "DT-5")):
+        raise ValueError("owner trial approval applies only to isolated DT-5 preparation")
+    if row in _OWNER.get(project, ()) and not trial_approved:
         raise ValueError("requires separate owner authority")
     cards = _cards(coord, project)
     card = cards.get(row)

@@ -17,6 +17,7 @@ if __name__ == "__main__":
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
 from otto.dispatch_workers import Permit, dispatch_pass, inspect_handoffs, run_cli
 from otto.dispatch_workspace import _git
+from scripts import otto_dev_trial as trial
 from scripts.dispatcher_guard import guard
 from scripts.lane_checkpoint import LANES
 from scripts.otto_dev_eligibility import eligible
@@ -41,7 +42,7 @@ def require(ok, message):
 
 def packet(raw, role):
     p = json.loads(raw)
-    require(set(p) == {"project", "row", "route", "branch", "base", "paths", "tests", "prompt"}
+    require(set(p) - {"trial"} == {"project", "row", "route", "branch", "base", "paths", "tests", "prompt"}
             and p["project"] in LANES[role][1]
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", p["row"])
             and p["row"] not in ("R", "RS1") and p["route"] in ("N", "X", "S")
@@ -53,6 +54,7 @@ def packet(raw, role):
         require(isinstance(items, list) and items and len(set(items)) == len(items)
                 and all(re.fullmatch(regex, s) and not {"", ".", "..", ".git"}.intersection(
                     s.lower().split("/")) for s in items), "invalid " + field)
+    trial.validate(p)
     return p, sha256(raw).hexdigest()
 
 
@@ -74,16 +76,25 @@ def remote_refs(coord, base, task_branch):
     return {k.removeprefix("refs/heads/"): v for v, k in map(str.split, refs.splitlines())}
 
 
-def current(coord, p, task_branch):
+def current(coord, p, task_branch, *, started=False):
     base = p["branch"]
     tips = remote_refs(coord, base, task_branch)
-    require(tips.get("main") == _git(coord, "rev-parse", "HEAD") ==
-            _git(coord, "rev-parse", "origin/main") and tips.get(base) == p["base"] ==
-            _git(coord, "rev-parse", "refs/remotes/origin/" + base)
-            and task_branch not in tips, "stale coordinator, moving base or existing task branch")
+    if "trial" in p:
+        require(tips.get("main") == _git(coord, "rev-parse", "HEAD") ==
+                _git(coord, "rev-parse", "origin/main") and task_branch not in tips,
+                "stale Otto coordinator or conflicting branch")
+        trial.verify_decision(read_comment(trial.TRIAL["owner"]))
+        source, tip = trial.verify_source(coord, p, task_branch, started=started)
+    else:
+        source, tip = coord, tips.get(base)
+        require(tips.get("main") == _git(coord, "rev-parse", "HEAD") ==
+                _git(coord, "rev-parse", "origin/main") and tip == p["base"] ==
+                _git(coord, "rev-parse", "refs/remotes/origin/" + base)
+                and task_branch not in tips, "stale coordinator, moving base or existing task branch")
     for path in p["paths"]:
-        require(_git(coord, "ls-tree", p["base"], "--", path).split(" ", 1)[0]
+        require(_git(source, "ls-tree", p["base"], "--", path).split(" ", 1)[0]
                 in ("", "100644", "100755"), "expected exact ordinary file paths")
+    return tip
 
 
 def checkpoint(coord, args, p):
@@ -104,10 +115,18 @@ def execute(args, cfg, store, coord):
     agent = f"{args.session}-{args.reserve}"
     branch = "task/" + p["project"] + "/" + p["row"]
     root = args.state_dir / f"author-{args.reserve}"
+    witness = "trial" in p
+    if witness:
+        source, ref = coord.parent / "switch/dt5/source.git", "refs/heads/main"
+        python = str(trial.runtime(coord))
+        command = trial.PROOF
+    else:
+        source, ref = coord, "refs/remotes/origin/" + p["branch"]
+        python, command = sys.executable, TEST
     choice = Reservation(RUN, "task:" + branch[5:], "lane:" + _SCOPES[lane][1], p["route"],
-                         REPO, p["base"], f"go-{args.go}", f"reserve-{args.reserve}")
+                         trial.REPO if witness else REPO, p["base"], f"go-{args.go}", f"reserve-{args.reserve}")
     grant = Permit(root / "source", p["branch"], branch, tuple(p["paths"]),
-                   (sys.executable, "-I", "-B", "-c", TEST, *p["tests"]),
+                   (python, "-I", "-B", "-c", command, *p["tests"]),
                    cfg["revision"] + "-" + digest)
 
     def authority():
@@ -117,11 +136,15 @@ def execute(args, cfg, store, coord):
                      task=p["row"], route=p["route"], base=p["base"], packet=digest)
         return reserve
 
+    latest = None
+
     def verify(_choice, _grant, launch):
+        nonlocal latest
         authority()
-        current(coord, p, branch)
-        eligible(coord, args.role, p["project"], p["row"], p["route"])
-        if not any(r["operation"] == choice.grant and r["launch"] for r in inspect_handoffs(store)):
+        active = any(r["operation"] == choice.grant and r["launch"] for r in inspect_handoffs(store))
+        latest = current(coord, p, branch, started=active)
+        eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved=witness)
+        if not active:
             require(f"{board}={args.reserve}" in args.seen, "reservation must be latest on project")
             checkpoint(coord, args, p)
         return True
@@ -141,7 +164,16 @@ def execute(args, cfg, store, coord):
 
         def released(_, row):
             require(f"Head {row['head']}" in event["body"].splitlines(), "wrong head")
-            _git(coord, "merge-base", "--is-ancestor", row["head"], "origin/" + p["branch"])
+            if witness:
+                # A local Astrid trial has no remote landing. The accepted Otto evidence
+                # must instead identify this exact private commit and candidate.
+                evidence = _git(coord, "show", "HEAD:dev/projects/declared-transitions/evidence/dt-5.md")
+                require(all(s in evidence for s in (row["head"], p["base"], trial.TRIAL["source"],
+                                                     trial.TRIAL["wheel_sha256"])), "unmatched trial evidence")
+                require(_git(job.path, "rev-parse", "HEAD") == row["head"], "private trial changed")
+                trial.check_delta(job.path, p["base"], row["head"])
+            else:
+                _git(coord, "merge-base", "--is-ancestor", row["head"], "origin/" + p["branch"])
             return event["html_url"]
 
         job.settle(agent, confirm_release=released)
@@ -151,13 +183,15 @@ def execute(args, cfg, store, coord):
     root.mkdir(mode=0o700)
     (root / "packet.json").write_bytes(raw)
     prompt = root / "prompt"
-    prompt.write_text("Otto dev author. Work only in this checkout on " + choice.task +
+    instruction = (f"Private Astrid trial. Use {python} -I -B. Keep the pin and every setting "
+                   "outside [transitions] unchanged. No remote consumer writes. " if witness else "")
+    prompt.write_text(instruction + "Otto dev author. Work only in this checkout on " + choice.task +
                       ". No push, publish, review, other worker, live post or production action. "
                       "Only change these files: " + json.dumps(p["paths"]) + "\n" + p["prompt"])
     argv = author_command(p["route"], now=datetime.now(timezone.utc), prompt_file=prompt)
     _git(root, "init", "--bare", "--template=", "source")
-    _git(grant.source, "fetch", "--no-tags", "--", str(coord),
-         f"refs/remotes/origin/{p['branch']}:refs/heads/{p['branch']}")
+    _git(grant.source, "fetch", "--no-tags", "--update-shallow", "--", str(source),
+         f"{ref}:refs/heads/{p['branch']}")
 
     def started(take, pid):
         os.kill(pid, 0)
@@ -168,6 +202,8 @@ def execute(args, cfg, store, coord):
         changed = _git(take.workspace.path, "log", "--name-only", "--no-renames", "--format=",
                        "--diff-merges=first-parent", "-z", p["base"] + ".." + head)
         require(set(changed.split("\0")) - {""} <= set(grant.paths), "not an exact file change")
+        if witness:
+            trial.check_delta(take.workspace.path, p["base"], head)
         return head, f"local-{args.reserve}-{head}"
 
     def run(bound):
@@ -178,7 +214,11 @@ def execute(args, cfg, store, coord):
     outcome, = dispatch_pass(choice.lane, [job], routes={p["route"]: run}, parallelism=1)
     if outcome.attention:
         raise outcome.attention
-    return dict(proof=asdict(outcome.result), workspace=str(job.path))
+    result = dict(proof=asdict(outcome.result), workspace=str(job.path))
+    if witness:
+        result.update(trial=p["trial"], observed_main=latest, repeat_comparison=latest != p["base"],
+                      private_only=True)
+    return result
 
 
 def main():
@@ -194,8 +234,8 @@ def main():
     if args.operation == "packet":
         p, digest = packet(args.packet.read_bytes(), args.role)
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
-        eligible(coord, args.role, p["project"], p["row"], p["route"])
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
+        eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
         author_command(p["route"], now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
     cfg = json.loads((HERE / "host.json").read_text())

@@ -141,3 +141,47 @@ revision (full source SHA). Validate status for each role before atomically
 pointing control/otto-current at the installation. Freeze new starts on failure,
 keep the journal and finish original assignments before changing versions.
 Never switch an unresolved writer to another backend.
+
+## DT-5 private preparation
+
+The [12 December owner ruling](https://github.com/banodoco/otto/issues/174#issuecomment-7653065956)
+permits Otto to prepare this one private trial. Only the Astrid lead merges
+astrid-dev changes. No remote consumer write, live send, adoption, publication
+or pin edit. All other owner gates remain in place.
+
+Use the same dispatcher, guard, packet, GO, reservation and execution journal.
+The task stays in Otto on #131. Its private input is Astrid main. A local
+candidate from Otto main a0772fe plus the three DT-4/4a guidance, starter
+and test files has fixture commit 4293b5f7e306ebed2e01c01e9b1cb399fa49cc25.
+This unpublished fixture is available on the coordinator only. The trial uses
+its exact wheel and separate Python installation. The installation is verified
+against the wheel before use.
+
+1. With no pending trial or reservation, refresh the private bare source at
+   $CONTROL/../switch/dt5/source.git from banodoco/astrid-dev main. Use
+   git fetch --no-tags --depth=16 origin refs/heads/main:refs/heads/main
+   there. Compare against the DT-1 inventory and verify Plan 117 ancestry.
+2. Copy the local template at $CONTROL/../switch/dt5/template.json into a
+   fresh packet. Set base to the full Astrid main SHA, keep the six exact
+   paths, trial identities and three probes. Replace the prompt with the
+   reviewed assignment including the current contract and behavior. Run
+   packet preflight. If main moves before activation, reconcile the original
+   reservation before preparing a new packet. Do not retry a launch.
+3. The known baseline on Astrid 34d2de3 fails before the task-accept test
+   reaches its assertion. The existing private API call in scripts/otto_dev.py
+   expects a different transport contract. Adapt the disposable fixture to
+   the current explicit board interface using only fake transport, local state
+   and fictional identities. Never use live credentials. Preserve all original
+   behavioral assertions. Only [transitions] may change in local otto.toml.
+4. The three required worker probes cover close, two-repository accept and
+   claiming after acceptance. They must run without skips. These are an early
+   check only. Carry out the full DT-5 task inventory, both command paths,
+   refusal and restart checks, RS1.3 and cross-repository replay before
+   accepting evidence. Report remaining counterexamples to the orchestrator.
+   Recheck DT-6 on the same wheel before integrated review.
+5. Keep the trial clone private with no writable remote. If repeat_comparison
+   is true, the result covers only the original dispatched SHA. Reconcile
+   changes before acceptance. Never promote or push this trial branch. Record
+   the private head, Astrid input, Otto fixture and wheel digest in Otto's
+   dev/projects/declared-transitions/evidence/dt-5.md. Settlement requires
+   that evidence on Otto main, the checked task and an exact RELEASE receipt.

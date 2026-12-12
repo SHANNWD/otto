@@ -67,3 +67,18 @@ The [R.4 block](https://github.com/banodoco/otto/issues/177#issuecomment-7651816
 The 32 development adapter tests passed with local Git and stubbed board, host and provider observations. An ordinary X assignment went through the gate, made a real commit, passed named tests at its detached head and closed only after the release receipt and destination ancestry matched. An unread post at activation stopped the gated process before edits. A red proof retained the original charge. Changed packets, wrong sessions, spent reviews, blocked dependencies, scope violations, missing replies and the exact N cutoff are covered.
 
 Ten reserved-worker tests passed in disposable repositories. Two competing parents acquired only one take. Moving the source between take and activation, overlapping files, exhausted capacity and a lost reply left the original fence in place. The read-only check on main at a0772fe found 43 of 52, 36 of 42 and 6 of 24 checked rows in the three lanes. There was no eligible new assignment. The first operator launch and the full TD-5a admission proof remain separate evidence.
+
+### Private trial preparation after PD-13
+
+The owner assigned all Astrid merges to its lead and permitted private DT-5
+preparation. [Procedure and limits](../../../docs/otto-dev-dispatch.md#dt-5-private-preparation).
+Preflight rejected a real moved Astrid head, then passed on refreshed 34d2de3
+and 24c0a6a. The private checkout had zero remotes. The local fixture at
+4293b5f7e306ebed2e01c01e9b1cb399fa49cc25 produced wheel SHA-256
+61a48e4fd7460ffc8ecfcc55107ebda693829575fd21875eaa874f7e3d21b191.
+40 focused candidate tests passed. 45 host tests passed, including
+an altered owner record, an intermediate consumer pin edit and a skipped probe.
+The original Astrid suite showed three failures before the run was stopped.
+A separate single-test rerun reproduced the transport signature mismatch
+during plan-claim setup. This remains a repair for the trial, with no DT-5
+acceptance, new review or consumer deployment implied.
