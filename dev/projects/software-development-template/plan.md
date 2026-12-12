@@ -15,7 +15,7 @@ It needs no file from astrid-dev. A fresh development workspace started from the
 
 **Estimate:** not given. The largest piece of the route; size it at SW-1.
 
-**Waiting on:** SW-1 can start alongside TM-1 on its own `GO`. The first assignment covers only the contract. Implementation waits for the dispatch mechanism’s D1 package and the [required slices on main](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
+**Waiting on:** The SW-1 contract stage is complete. SW-7 can start after D1 under the accepted contract. SW-2 also needs its upstream joins. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
 
 ## Outcome and scope
 
@@ -70,6 +70,16 @@ The template's content, each item only where Otto dev and astrid-dev both use it
    - vendor-specific text moved out of core guidance.
 
    The product-test sorter, golden and sweep runners and paid-hardware conventions are deferred until a second organisation needs them.
+
+### Changing an active plan
+
+Use [Amend an existing plan](../../../guidance/workstreams/amend-plan.md) for a task or proof change. SW-2 applies the existing readiness and custody rules to authorised additions. Check the actual execution branch, accepted brief, changed rows and immediate consumers. Leave unrelated work eligible. A repeated claim on the same active project cannot establish fresh readiness.
+
+Use the selected team’s planning thresholds. In the [Astrid development example](https://github.com/banodoco/astrid-dev/blob/96a29ac969e33f146c0cb668ed336f56d2a5e471/agent/shared/workstreams/plan.md#scale-the-method), changes to cross-repository contracts, user flows, releases, security, data or the team’s own automation and work over about five days warrant independent planning judgement. The [card check](https://github.com/banodoco/astrid-dev/blob/96a29ac969e33f146c0cb668ed336f56d2a5e471/agent/shared/workstreams/sense-check.md#card-check) separately calls for a second look at route reasons when more than about one third of build tasks are X or S. That signal never allocates a review or automatically changes a route.
+
+SW-7 uses the current role and session guides while TM-5 is pending. The orchestrator resolves local waits and follows the original request. The dispatcher checks all assigned projects against grants, reservations and the journal before reporting idle. The Lead settles cross-lane decisions, checks whether the intervention worked and takes new scope to the owner.
+
+SW-8 joins those procedures with the generated links in Otto dev. Rehearse a stopped project beside an independent grant. At SW-10 a fresh user finds the effective check-in across an upgrade. SW-9 remains a separate consumer decision after T1.
 
 ### Shared check-ins
 

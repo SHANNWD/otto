@@ -13,7 +13,7 @@
 
 **Estimate:** not given. Size it at TM-1.
 
-**Waiting on:** TM-1 can start alongside SW-1 on its own `GO`. The first assignment covers only the contract. Implementation waits for the dispatch mechanism’s D1 package and the [required slices on main](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
+**Waiting on:** The TM-1 contract stage is complete. TM-2 waits for D1 and declared workspace shapes R. TM-4 and TM-5 can overlap after TM-3. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
 
 ## Outcome and scope
 
@@ -55,6 +55,12 @@
 - any change to the running release.
 
 **Rule for growth:** template content and template hooks enter Otto only when two workspaces use them.
+
+### Guidance navigation
+
+TM-5 uses the selected inventory for the role list and for the direct children of an effective parent. A reader starting at [Coordinate a run](../../../guidance/workstreams/coordination.md) should find [Start a session](../../../guidance/workstreams/start-session.md) once and still be able to open it directly. Keep run bindings and examples as explicitly linked references. Follow [the contract](evidence/tm-1.md#63-workstream-structure-and-authority) for replacements, original links and specialisation. Retain the single level of grouping.
+
+[Planning](../../../guidance/workstreams/plan.md) and [amending a plan](../../../guidance/workstreams/amend-plan.md) share the same proposal challenge. TM-5 supplies its shared sense-check procedure. The software template supplies the development cases. A recursive hierarchy, automatic example catalogues and a full role-design suite remain outside this release.
 
 ## Existing work and decision
 
