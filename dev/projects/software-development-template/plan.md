@@ -2,7 +2,7 @@
 
 **Project:** Software development template
 
-**Goal:** A development workspace — Otto's own, astrid-dev, and any new one — runs the astrid-dev way of working from Otto's software development template:
+**Goal:** Offer a complete development workflow for workspaces that select it. Prove it in Otto dev first. A workspace can retain its own roles, reporting rules or operating model under the [organisation template contract](../organisation-templates/plan.md#outcome-and-scope). A team choosing the software template gets the following capabilities.
 - plans and tasks through claim, evidence-checked close and review;
 - releases through freeze, qualification, approval and a Final record;
 - contributions through auto-merge.
@@ -71,6 +71,15 @@ The template's content, each item only where Otto dev and astrid-dev both use it
 
    The product-test sorter, golden and sweep runners and paid-hardware conventions are deferred until a second organisation needs them.
 
+### Shared check-ins
+
+The software template selects the [board protocol](../../../guidance/workstreams/boards.md) and [check-in procedure](../../../guidance/workstreams/check-in.md). It supplies the engineering examples and role responsibilities. A local extension may change the report format. The accepted run binding supplies the actual schedule. Keep the current assignment, decision authority and task records in their existing homes.
+
+- Lead updates cover cross-lane constraints, action taken, the next decision and its owner. Link the detailed audit.
+- Lane updates distinguish work authorised, started, proved and landed. For a blocker identify the cause or next diagnostic, action taken, next actor, follow-up trigger and independent work that can continue. On an overdue dependency, follow the original request before repeating the wait.
+- Use the existing message format. Link an addressed request or decision when action is needed. A routine STATUS cannot authorize work or settle an ask. Derive board references from actual processing receipts. Keep routine task identifiers in the body and preserve the separate grant format.
+- Validate objective facts at composition time. Warn on repetitive or long prose. Preserve historical reads and urgent reporting. Check judgement with a scenario in which a dependency stays blocked through the next slot.
+
 ### What a fresh clone inherits
 
 A development workspace must explain how to use the shared [programmatic dispatcher](https://github.com/banodoco/otto/pull/304) from its installed Otto pin. This is a selectable workflow. A new clone starts with read-only inspection and no authority to launch. The package supplies the guide, reader and execution interface. Keep one canonical project table, one holder and proof history, and one dispatcher per lane working with its orchestrator.
@@ -88,9 +97,8 @@ SW-2 and SW-3 bind the existing interfaces. SW-7 places the shared procedure in 
    - preserve `submit`, the `manager launch` alias and astrid-dev's other command names;
    - preserve Plan 38's in-flight tasks and their native proof reader;
    - keep astrid-dev's judgement predicates, old receipt forms and agent-test cases as named local code until equivalent behaviour is proved or the work is retired;
-   - the generic parts of `scripts/otto_dev.py`, `release_*.py`, `checks.py`, `check_*.py` and `astrid_dev.py` retire;
-   - what remains is the product binding listed in the [design](../../proposals/otto-only-organisation/design.md#5-what-stays-astrids-the-product-binding);
-   - this continues [astrid-dev adoption](../astrid-dev-adoption/plan.md) with its default flipped, so that Otto owns a behaviour unless it is Astrid product.
+   - inventory the existing `scripts/otto_dev.py`, `release_*.py`, `checks.py`, `check_*.py` and `astrid_dev.py` procedures. Classify each as inherited, extended, locally replaced or independently owned. Record the reason for each local choice. Keep the [product bindings](../../proposals/otto-only-organisation/design.md#5-what-stays-astrids-the-product-binding) local;
+   - retire duplicate implementations only where the consumer elects to inherit the behaviour and the comparison, refusal and rollback checks pass. An explicit local choice can remain. Report anything that still prevents the agreed release and lane adoption in [astrid-dev adoption](../astrid-dev-adoption/plan.md).
 3. **The owner's next development workspace** starts from the template, not from a copy of either.
 
 **The proof** is one combined clean-room rehearsal, on the released template and a supported host adapter from [agent hosts and boards](../agent-hosts-and-boards/plan.md):
@@ -159,7 +167,7 @@ Details are in [tasks.md](tasks.md). Recording this plan does not authorize impl
 
 - `otto new --template software` produces a workspace that passes `otto check` and runs a full cycle through a release to Final.
 - Otto dev releases and publishes its package through the template, with no `dev/delivery.py`.
-- astrid-dev's remaining local code is only its product binding, each item with its reason.
+- astrid-dev's release and lane adoption records the source of each effective procedure, its local choices and reasons, the comparison and rollback evidence.
 - The rehearsal passes with no file from astrid-dev.
 
 ## Relationships

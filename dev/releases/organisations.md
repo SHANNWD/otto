@@ -4,7 +4,7 @@
 
 **Status:** active
 
-**State:** contract preparation for Templates. The owner's 11 December 2026 dispatcher instruction replaces the older launch model. TM-1 and SW-1 may start together once the [lane preflight](organisations/briefs/templates.md#launch) passes. Implementation still waits for the dispatch mechanism's D1 package and the [joins](#joins-with-the-dispatch-mechanism).
+**State:** Templates is active under the [dispatcher launch](organisations/briefs/templates.md#launch). The project queues record contract reviews and corrections. Implementation waits for the dispatch mechanism's D1 package and the applicable [joins](#joins-with-the-dispatch-mechanism).
 
 **Owner:** POM
 
@@ -18,11 +18,13 @@ This page is the release's master document and the Lead's brief. It holds curren
 
 ## Highlight
 
-Anyone can start a development organisation from Otto alone by choosing a template, and inherit it by pin rather than copying it.
+Choose the software development template, use its defaults and change the settings your workspace needs. Preview upgrades before applying them and keep your declared choices.
 
 ## Intent
 
-An astrid-dev-like organisation runs from Otto alone: a chosen template plus its own product binding, with nothing copied from astrid-dev. astrid-dev's way of working becomes Otto's software development template, inherited by pin and upgraded with a preview. It builds on the [dispatch mechanism](dispatch-mechanism.md)'s commands.
+As the [strategy](../strategy.md) sets out, a team can start with the empty base and choose an operating model later. This release offers one shared software development template alongside Marketing. It builds on the [dispatch mechanism](dispatch-mechanism.md) and packages the practices Otto dev and astrid-dev share. A new workspace can run from the installed pin without either source checkout.
+
+Workspaces own their records, product bindings, local policies and permitted overrides. The template identifies which defaults can change. A check-in recommendation belongs in guidance. Changing the actual cadence requires a host schedule. A workspace setting for earlier board rollover would need the board writer to honor it within the platform limit. An upgrade shows what changed, what stays local and which choices conflict.
 
 The [Otto-only organisation design](../proposals/otto-only-organisation/design.md) holds the reasoning and its independent review. The [vision's gaps](../vision.md#gaps) are what this release bridges. Listing a project here authorizes no run: each lane starts on the owner's go on its brief.
 
@@ -30,8 +32,10 @@ The [Otto-only organisation design](../proposals/otto-only-organisation/design.m
 
 Membership is authored in the lane brief's Relationships table.
 
-- [Software development template](../projects/software-development-template/plan.md): astrid-dev's way of working as a template, with custody from task dispatch and flow. Otto dev, astrid-dev and the next development workspace run on it. It also takes astrid-dev adoption's AD-4, adopting the release and lane workflow, so astrid-dev moves once.
-- [Organisation templates](../projects/organisation-templates/plan.md): its core only: the empty base, `otto new --template`, inheritance by pin and upgrade with a preview, and the marketing template. Publishing outside templates (TM-6) is deferred.
+- [Software development template](../projects/software-development-template/plan.md) supplies shared engineering defaults and uses task dispatch and flow for custody. Otto dev goes first (SW-8). The downstream astrid-dev adoption (SW-9) includes AD-4 so the release and lane workflow moves once. SW-10 tests a fresh workspace and SW-11 starts the next workspace the owner names.
+- The [organisation templates project](../projects/organisation-templates/plan.md) supplies the empty base, `otto new --template`, inheritance by pin, declared overrides, upgrade previews and the marketing template.
+
+The later [independent organisation templates project](../projects/independent-organisation-templates/plan.md) lets a team demonstrate a standalone custom template or fork. That optional proof sits outside T1. Distribution from external repositories (TM-6) remains deferred.
 
 Deferred, in no release (owner, 8 December 2026): [workspace management](../projects/workspace-management/plan.md) and [guided organisation design](../projects/guided-organisation-design/plan.md).
 
@@ -46,12 +50,13 @@ Deferred, in no release (owner, 8 December 2026): [workspace management](../proj
 
 ## Joins with the dispatch mechanism
 
-The two contracts can study pinned inputs immediately. After D1, build only on slices that have landed on Otto main. SW-2 also requires TM-4 and TM-5. The shapes review gates implementation as specified in the project packs.
+After D1, build on slices that have landed on Otto main. The shapes review applies where the project packs specify it. SW-7 can proceed after its RS1 using TM-1's guidance placement while TM implementation runs. SW-2 also requires TM-4 and TM-5. D2 is the separate dispatch publication for TD-5b. Templates can progress alongside it. Verify the capabilities in each installed pin before relying on them.
 
-| Producer slice, landed on main | Consumer | What it unblocks |
+| Required slice on main or consumer adoption | Consumer | What it unblocks |
 | --- | --- | --- |
 | Declared workspace shapes DS-2 | Organisation templates TM-3 | Record templates for any kind, on DS's field bindings |
-| Declared transitions DT-2 and DT-3 | Software development template SW-2 | Lifecycle commands as declared transitions |
+| Marketing shapes adoption DS-9 | Organisation templates TM-7 | Rehearse the Marketing template on the adopted shapes |
+| Declared transitions DT-2 and DT-3a/b/c | Software development template SW-2 | Lifecycle commands as declared transitions |
 | Task dispatch and flow TD-3 | Software development template SW-2 | Custody: claim, accept and release |
 | Agent hosts and boards HB-3 | Software development template SW-10 | The clean-room rehearsal on a supported host |
 
@@ -75,14 +80,17 @@ Package numbers are chosen at publication. Each publication is the owner's go on
 
 | Milestone | What must exist first | What it enables |
 | --- | --- | --- |
-| T1: templates | D1, both template project R verdicts, including candidate rehearsals for TM-7 and SW-8, and owner publication | Authorized switches to the released pin for Otto dev and Marketing, astrid-dev adopts the release and lane workflow (SW-9, once AD-4); the clean-room rehearsal (SW-10) |
+| T1: templates | D1, both template project R verdicts, including candidate rehearsals for TM-7 and SW-8, and owner publication | Owner-authorized switches to the released pin for Otto dev and Marketing, downstream SW-9 and the independent SW-10 rehearsal |
+
+After T1, record Otto dev's live SW-8 switch. SW-10 can run on a supported HB-3 host in parallel with astrid-dev's SW-9. SW-9 supplies the handoff receipt for HB-9, which also requires D1 and its owner's landing ruling. SW-11 follows SW-10 when the owner names the workspace.
 
 ## Qualification
 
 | Promise | Receiver and evidence |
 | --- | --- |
 | A new organisation starts from Otto alone | SW-10: a fresh actor, the shipped front door only, one project through to a published release and a carried item; TM-8: a fresh marketing workspace runs one production and survives an upgrade |
-| Workspaces keep only what is their own | SW-9 receipt: astrid-dev's release and lane workflow comes from the template, and its remaining code is its product binding, each item with a reason |
+| A workspace can keep its own choices through upgrades | TM-4 compares two workspaces across two versions. Preview the changed default, preserve the declared override and authored records, and show that repeating the upgrade changes nothing. |
+| Real workspaces adopt the shared workflow | SW-8 records Otto dev's candidate rehearsal and live pin. SW-9 shows astrid-dev adopting the release and lane workflow once, retaining named local rules and bindings with reasons, and proving rollback. |
 
 Each project's remaining claims come to the Lead, who maps each to a promise, a named remaining check or an explicit limitation.
 

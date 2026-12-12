@@ -48,4 +48,4 @@ Licence: MIT.
 
 ## Development
 
-Otto's own plans live in [Otto development](dev/README.md). The [workspace delivery release](dev/releases/workspace-delivery.md) coordinates the foundation, release and lane delivery, contribution automation, change-aware validation and astrid-dev adoption projects. Agents start at [AGENTS.md](AGENTS.md).
+See [Otto development](dev/README.md) for active work, the [strategy](dev/strategy.md) for how a development template becomes reusable, and the [release map](dev/releases/README.md) for priorities, lanes and adoption. Agents start at [AGENTS.md](AGENTS.md).
