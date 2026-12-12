@@ -124,7 +124,7 @@ Package numbers are chosen at publication. Each publication is the owner's go on
 
 | Milestone | What must exist first | What it enables |
 | --- | --- | --- |
-| D1: transitions, boards and shapes | Declared transitions, agent hosts and boards, and declared workspace shapes each through R | HB-9 may shadow board post and health only after SW-9's handoff receipt and its owner landing ruling; the owner may then adopt Marketing shapes through DS-9 |
+| D1: transitions, boards and shapes | Declared transitions, agent hosts and boards, and declared workspace shapes each through R | The Marketing owner may adopt the released shapes through DS-9. Separately, HB-9 waits for SW-9's handoff receipt and its owner landing ruling before shadowing board post and health |
 | D2: dispatch | TD-2a/TD-2b, TD-3, TD-4 and TD-6a/TD-6b through R, then TD-5a's Otto-dev proof | TD-5b may shadow and switch each astrid-dev dispatch family after its owner landing ruling |
 
 ## Qualification

@@ -4,7 +4,7 @@
 
 **Goal:**
 - Otto ships empty. A person chooses an organisation template at `otto new` and gets a whole way of working, built only from Otto's mechanism.
-- A template is inherited at a pinned version, never copied. A workspace overrides parts by declaration and upgrades with a preview. Ten workspaces on one template stay one way of working.
+- A workspace can inherit a pinned template, tune its permitted settings and preview upgrades. Multiple teams can share one template while keeping different local choices. [Independent organisation templates](../independent-organisation-templates/plan.md) covers the proposed later path for a fully local model or a fork.
 - Publishing templates from other repositories remains a longer-term goal. TM-6 is deferred under the [release order](../../releases/README.md#release-order).
 
 **Status:** active
@@ -34,7 +34,8 @@
    So a project, piece, gap or release can each have several templates (sweep, speed, video piece, Creative Journey), all defined the same way. Otto's existing project manifest (`templates/*/template.toml`, which already names and checks its workstream) is the starting point.
 3. **Organisation templates:** a named bundle of record templates, declarations, guidance, forms, workflows and settings that `otto new --template <name>` selects.
 4. **Inherited, not copied.**
-   - A workspace names its template and version, as it pins Otto.
+   - A workspace names its template and version. Show the engine revision, selected template identity and local changes separately. An engine change must preserve the selection or explain an incompatibility before writing.
+   - Show the effective value, origin, permitted local override and actual consumer of each exposed setting. Removing a local choice reveals the selected default. An operational limit comes from its authorised binding. Changing guidance alone cannot reschedule a host.
    - It can override or omit the parts the manifest allows it to change.
    - `otto upgrade` previews what a new Otto or template version changes, then applies it while keeping the overrides.
    - This follows Foundation's rule for guidance: inherited from the pinned version.

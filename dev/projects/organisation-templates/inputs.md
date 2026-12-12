@@ -42,6 +42,10 @@
 - [x] **O3 — Base and templates:** Otto ships empty; organisation templates are chosen at `otto new`. Decided 5 December 2026.
 - [x] **D1 — What the empty base keeps:** identity, pin, entry point, stand-up guidance and the vision structure (vision, pillars, goals, gaps). Roles, workstreams and release process come from the chosen template. Decided 5 December 2026; TM-1 settles the detail.
 
+## Design direction
+
+Preserve the option to select no template, author a local one, pin an existing one, customise it or maintain an independent fork. External distribution remains deferred. The owner requested this direction on 12 December 2026. See the [strategy](../../strategy.md). Existing release gates, completed evidence, review budgets and consumer permissions stand.
+
 ## Source identities
 
 **Planning snapshot, not migration bases:**
