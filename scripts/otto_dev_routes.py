@@ -8,6 +8,7 @@ dispatcher owns the commit if the sandbox protects .git, and always owns push.
 from datetime import datetime, timezone
 from hashlib import sha256
 import os
+import re
 from pathlib import Path
 import select
 import shutil
@@ -20,6 +21,14 @@ META_STOP = datetime(2026, 12, 16, 7, 59, tzinfo=timezone.utc)
 VERSIONS = {"codex": "codex-cli 0.177.1", "muse": "Muse Code 1.4.28 (1.4.28-R10562.1)"}
 
 
+def _modal_endpoint() -> str:
+    # Host configuration only. No board, packet or model supplied endpoint.
+    url = os.environ.get("OTTO_MODAL_BASE_URL", "").rstrip("/")
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+/v1", url):
+        raise RuntimeError("expected approved Modal HTTPS /v1 endpoint; hold before reservation")
+    return url
+
+
 def author_environment(route: str) -> dict[str, str]:
     """Build only the author CLI environment, never the proof environment.
 
@@ -29,7 +38,13 @@ def author_environment(route: str) -> dict[str, str]:
     if route not in ("N", "X", "S"):
         raise ValueError("unsupported ordinary author route")
     env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ}
-    if route == "N":
+    if route == "X":
+        _modal_endpoint()
+        token = os.environ.get("MODAL_PROXY_TOKEN", "")
+        if not token or any(c.isspace() for c in token):
+            raise RuntimeError("Modal access unavailable in this launcher; hold before reservation")
+        env["MODAL_PROXY_TOKEN"] = token
+    elif route == "N":
         key = os.environ.get("META_API_KEY", "")
         if key.strip():
             # A single bounded stdin write must fit before the CLI is exec'd.
@@ -93,10 +108,19 @@ def author_command(route: str, *, now: datetime,
     if not isinstance(now, datetime) or now.utcoffset() is None:
         raise ValueError("expected an aware dispatch timestamp")
     if route in ("X", "S"):
-        effort = "high" if route == "X" else "xhigh"
-        command = (_binary("codex"), "--ask-for-approval", "never", "exec",
-                   "--ignore-user-config", "--model", "gpt-6.3-astra",
-                   "-c", f'model_reasoning_effort="{effort}"',
+        codex = _binary("codex")
+        if route == "X":
+            model = ("--model", "zai-org/GLM-5.4",
+                     "-c", 'model_provider="modal"',
+                     "-c", 'model_providers.modal.name="Modal"',
+                     "-c", f'model_providers.modal.base_url="{_modal_endpoint()}"',
+                     "-c", 'model_providers.modal.wire_api="responses"',
+                     "-c", 'model_providers.modal.env_key="MODAL_PROXY_TOKEN"',
+                     "-c", 'shell_environment_policy.exclude=["MODAL_PROXY_TOKEN"]')
+        else:
+            model = ("--model", "gpt-6.3-astra", "-c", 'model_reasoning_effort="high"')
+        command = (codex, "--ask-for-approval", "never", "exec",
+                   "--ignore-user-config", *model,
                    "--sandbox", "workspace-write", "--json", "-")
     elif route == "N":
         if now >= META_STOP:

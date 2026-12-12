@@ -19,6 +19,7 @@ NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
 
 class AuthorRoutes(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"OTTO_MODAL_BASE_URL": "https://modal.example/v1"}))
         self.binary = self.enterContext(patch("otto_dev_routes.shutil.which",
                                               side_effect=lambda name: "/mock/" + name))
         self.version = self.enterContext(patch("otto_dev_routes.subprocess.check_output",
@@ -29,8 +30,7 @@ class AuthorRoutes(unittest.TestCase):
                                      "LANG": "C"}, clear=True):
             self.assertEqual(author_environment("N"),
                              {"LANG": "C", "META_API_KEY": "fixture-only"})
-            for route in ("S", "X"):
-                self.assertEqual(author_environment(route), {"LANG": "C"})
+            self.assertEqual(author_environment("S"), {"LANG": "C"})
             for route in ("", "T", "R"):
                 with self.assertRaises(ValueError):
                     author_environment(route)
@@ -47,14 +47,44 @@ class AuthorRoutes(unittest.TestCase):
             with patch.object(Path, "open", side_effect=AssertionError("read login")):
                 self.assertEqual(author_environment("N"), {"HOME": tmp})
 
-    def test_astra_effort_and_sandbox(self):
-        for route, effort in (("X", "high"), ("S", "xhigh")):
+    def test_modal_and_astra_are_distinct_and_sandboxed(self):
+        for route, model in (("X", "zai-org/GLM-5.4"), ("S", "gpt-6.3-astra")):
             cmd = author_command(route, now=NOW)
             self.assertEqual(cmd[0], "/mock/codex")
-            self.assertIn("gpt-6.3-astra", cmd)
-            self.assertIn(f'model_reasoning_effort="{effort}"', cmd)
+            self.assertEqual(cmd[cmd.index("--model") + 1], model)
+            self.assertIn("--ignore-user-config", cmd)
             self.assertEqual(cmd[cmd.index("--sandbox") + 1], "workspace-write")
+            self.assertNotIn("xhigh", repr(cmd))
             self.assertEqual(cmd[-1], "-")
+            if route == "X":
+                self.assertIn('model_provider="modal"', cmd)
+                self.assertIn('model_providers.modal.wire_api="responses"', cmd)
+                self.assertIn('model_providers.modal.env_key="MODAL_PROXY_TOKEN"', cmd)
+                self.assertIn('model_providers.modal.base_url="https://modal.example/v1"', cmd)
+                self.assertIn('shell_environment_policy.exclude=["MODAL_PROXY_TOKEN"]', cmd)
+                self.assertNotIn("astra", repr(cmd))
+            else:
+                self.assertIn('model_reasoning_effort="high"', cmd)
+                self.assertNotIn("modal", repr(cmd).lower())
+
+    def test_modal_is_scoped_to_x_and_never_appears_in_argv(self):
+        with patch.dict(os.environ, {"OTTO_MODAL_BASE_URL": "https://modal.example/v1/",
+                                     "MODAL_PROXY_TOKEN": "fixture-only",
+                                     "META_API_KEY": "fixture-ember"}, clear=True):
+            self.assertEqual(author_environment("X"), {"MODAL_PROXY_TOKEN": "fixture-only"})
+            for route in ("S", "N"):
+                self.assertNotIn("MODAL_PROXY_TOKEN", author_environment(route))
+            self.assertNotIn("fixture-only", repr(author_command("X", now=NOW)))
+
+    def test_modal_missing_or_invalid_binding_stops_early(self):
+        for endpoint in ("", "http://example.org/v1", "https://user@example.org/v1",
+                         'https://example.org/v1?query', 'https://example.org/v1"'):
+            with patch.dict(os.environ, {"OTTO_MODAL_BASE_URL": endpoint}):
+                with self.assertRaisesRegex(RuntimeError, "endpoint"):
+                    author_environment("X")
+        with patch.dict(os.environ, {"MODAL_PROXY_TOKEN": ""}):
+            with self.assertRaisesRegex(RuntimeError, "Modal access"):
+                author_environment("X")
 
     def test_standard_ember_until_exact_boundary(self):
         stop = datetime(2026, 12, 15, 23, 59, tzinfo=timezone(timedelta(hours=-8)))

@@ -19,6 +19,8 @@ class _LocalFixture(unittest.TestCase):
     route = "X"
 
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"OTTO_MODAL_BASE_URL": "https://modal.example/v1",
+                                                  "MODAL_PROXY_TOKEN": "fixture-modal"}))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve() / "control"
@@ -33,6 +35,7 @@ from pathlib import Path
 class Check(unittest.TestCase):
     def test_result(self):
         self.assertNotIn('META_API_KEY', os.environ)
+        self.assertNotIn('MODAL_PROXY_TOKEN', os.environ)
         self.assertEqual(Path('result').read_text(), 'pass')
 """)
         git(coord, "update-ref", "refs/remotes/origin/main", self.base)
@@ -90,6 +93,14 @@ class MetaSwitch(_LocalFixture):
 
 
 class LocalSwitch(_LocalFixture):
+    def test_no_modal_configuration_no_handoff(self):
+        with patch.dict(os.environ, {"MODAL_PROXY_TOKEN": ""}):
+            with self.assertRaisesRegex(RuntimeError, "Modal access"):
+                self.execute()
+        self.assertFalse(inspect_handoffs(self.store))
+        self.assertFalse((self.args.state_dir / "author-2").exists())
+        self.worker.assert_not_called()
+
     def test_one_worker_exact_proof_no_repeat_and_explicit_release(self):
         outcome = self.execute()
         row, = inspect_handoffs(self.store)

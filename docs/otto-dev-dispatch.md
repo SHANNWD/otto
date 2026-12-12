@@ -60,9 +60,21 @@ a command supplied by a board or worker.
     python3 -I -B "$D" packet --role "$ROLE" --packet "$PACKET"
 
 An invalid, blocked or stale packet must be corrected before GO. Agree on the
-exact bytes. The local adapter selects Astra high for X, Astra xhigh for S and
-Meta Muse Ember 1.1 for N before 16 December 2026 07:59 UTC. No model override,
-automatic fallback or spending authority. The parent verifies local access first.
+exact bytes. For new ordinary authors, use the following local routes.
+
+| Route | Worker |
+| --- | --- |
+| N | Meta Muse Ember 1.1 before 16 December 2026 07:59 UTC |
+| X | GLM-5.4 (`zai-org/GLM-5.4`) on Modal via Codex and the Responses API |
+| S | GPT-6.3 Astra on Codex with high reasoning effort |
+
+The trusted X launcher supplies `OTTO_MODAL_BASE_URL` (the approved HTTPS
+endpoint ending in `/v1`) and `MODAL_PROXY_TOKEN`. Keep both out of task
+packets. Only the X provider receives the token. Never copy a login from a
+different session. If the binding is missing, hold before reservation.
+A local check cannot prove billing, endpoint access or authorization.
+These choices confer no spending authority and permit no automatic fallback.
+Keep existing holders, reviews and dispatcher identities unchanged.
 
 Run packet validation in the exact launch context. The N route checks for an
 existing Muse login file in the launcher's home or an explicitly configured
