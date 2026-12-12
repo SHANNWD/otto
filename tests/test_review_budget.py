@@ -66,6 +66,22 @@ class ReviewBudgetTests(unittest.TestCase):
     def start(self, **changes):
         return budget.run("start", dict(REQUEST, **changes), {})
 
+    def test_reserved_reopens_one_committed_round_without_new_authority(self):
+        from otto.dispatch_review import ReviewRequest, start_review
+        request = ReviewRequest(**REQUEST)
+        launches = []
+        ports = dict(record=budget.run, authorize=lambda _: {"author"}, launch=launches.append)
+        receipt = start_review(request, **ports)
+        self.assertEqual(start_review(request, **ports), receipt)
+        self.assertEqual(launches, [request])
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            budget.run("reserved", REQUEST, {"receipt": "another"})
+        budget.run("verdict", REQUEST, dict(receipt=receipt, result="HOLD", report=REPORT))
+        with self.assertRaisesRegex(ValueError, "closed"):
+            budget.run("reserved", REQUEST, {"receipt": receipt})
+        self.assertEqual(start_review(request, **ports), receipt)
+        self.assertEqual(launches, [request])
+
     def test_real_packs_preserve_final_round_after_stop(self):
         for project in budget.PROJECTS:
             with self.subTest(project=project):
