@@ -124,6 +124,8 @@ def record(db, action, request, evidence):
 
 
 def run(action, request, evidence):
+    if "ranges" in request:
+        raise ValueError("Otto dev's project ledger supports single-repository reviews only")
     if request["project"] not in PROJECTS or request["row"] not in ("RS1", "R"):
         raise ValueError("only a declared lane review can be reserved")
     if request["round"] != 1:

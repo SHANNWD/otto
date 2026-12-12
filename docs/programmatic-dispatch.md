@@ -254,6 +254,36 @@ Here `before` is the checked pre-push `otto.dispatch_draft.Draft`. The read-only
 
 `otto.dispatch_review` delegates each exact range to the consumer's existing round ledger. Its `start_review` launch callback gets only a read-only request. The authorization adapter verifies the current GO, range, capacity and identities and returns the author sessions. The existing ledger, such as Otto dev's `scripts/review_budget.py`, reserves a round and prevents double launch. Keep the receipt with the parent. Authenticate the report before `record_verdict`. On HOLD the existing verdict workflow writes numbered findings to the canonical project. Bind the report reference to each authorized repair card's `review_report` field. Give urgent work a lower admission priority number and record actual dependencies. `admitted_repairs` previews eligible, linked cards in normal admission order. It cannot launch or bypass a stop. A correction does not itself authorize a new review.
 
+### One review across repositories
+
+For a review covering multiple repositories, use one request for the entire round.
+Keep existing single-repository callers on `ReviewRequest`.
+
+```python
+from otto.dispatch_review import MultiRepositoryReviewRequest, ReviewRange
+
+request = MultiRepositoryReviewRequest(
+    project, row, round_number, reviewer,
+    tuple(ReviewRange(repo, base, head) for repo, (base, head) in verified_ranges.items()),
+)
+```
+
+The request lowercases and sorts repository names and rejects duplicates.
+The trusted `authorize` callback checks the complete set against the project,
+verifies each base and current head and returns a mapping from every canonical
+repository name to its verified author sessions. The reviewer must be independent
+of all of them. A checkout path or write permit never goes to the reviewer.
+
+Keep one consumer ledger. Its `record` adapter receives the same project, row,
+round and reviewer with a JSON array named `ranges`. Each entry contains
+`repository`, `base` and `head`. Reserve atomically by project, row and round,
+irrespective of range order, changed heads or reviewer. Persist the full identity
+and echo it from the committed record on every action. Reject conflicting
+identities, reused reports across rounds and conflicting verdicts before writing.
+Authenticate the report against every range. After a lost reply, recover the
+original receipt and reconcile any uncertainty. Never retry as separate reviews.
+Otto dev's single-repository budget adapter refuses these requests.
+
 ### Review transport
 
 Route every review send through `start_review`. A board reservation alone cannot start a reviewer. The parent calls the trusted ledger adapter twice for a fresh round.
