@@ -111,7 +111,9 @@ class OrdinaryScheduleTests(unittest.TestCase):
         (root / "otto.toml").write_text(
             'version = 1\n[workspace]\nname = "fixture"\nskill_namespace = "fixture-"\n'
             '[adapters]\nmodule = "reader.py"\n[transitions]\ndirectory = "transitions"\n'
-            'rules = "rules"\n[dispatch]\nmanifest = "' + SRC + '"\n', encoding="utf-8")
+            'rules = "rules"\n[boards.types]\n'
+            'RESERVE = "Reserve an attempt.\\n@body-fields: payload"\n'
+            '[dispatch]\nmanifest = "' + SRC + '"\n', encoding="utf-8")
         (root / "reader.py").write_text(
             "from test_dispatch_queue_schedule import fixture_registry\n"
             "def rules(workspace):\n    return fixture_registry(workspace)\n", encoding="utf-8")
@@ -144,7 +146,7 @@ class OrdinaryScheduleTests(unittest.TestCase):
         snap = snapshot((*proofs, ask), states, scope_signals=(signal,), limit=0)
         snap = replace(snap, identity=replace(snap.identity, observed_at=self.now),
                        actors=(binding(ORCH, "orchestrator"), binding(UNKNOWN, "orchestrator"),
-                               binding(DISPATCHER, "dispatcher")))
+                               binding(DISPATCHER, "dispatcher"), binding(WORKER, "worker-1")))
         return StateRead({"snapshot": snap, "dispatch": snap})
 
     def read_slots(self, invocation):
@@ -188,9 +190,7 @@ class OrdinaryScheduleTests(unittest.TestCase):
     def test_ordinary_queue_one_two_mixed_unknown_and_deadline(self):
         one = self.read("queue")
         self.assertEqual(self.movers(one), [])
-        self.assertEqual(self.ask(one)["elapsed_opportunities"], 1)
-        self.assertFalse(self.ask(one)["overdue"])
-        self.assert_one_run()
+        first_calls = tuple(self.calls)
 
         self.now = at("11:50")  # second orchestrator slot elapsed, dispatcher still one
         two = self.read("queue")
@@ -201,6 +201,19 @@ class OrdinaryScheduleTests(unittest.TestCase):
         self.assertTrue(movers[0]["overdue"])
         self.assertIsNone(movers[0]["served_slots"])
         self.assertEqual(two["coverage"], "unknown")
+        self.assertEqual([kind for kind, _ in first_calls], ["snapshot", "schedule"])
+        self.assertIs(first_calls[0][1], first_calls[1][1])
+        self.assert_one_run()
+
+    def test_ordinary_deadline_uses_declared_role_and_anchor(self):
+        one = self.read("queue")
+        # Independent old-fault assertion: the ordinary queue supplied no count.
+        self.assertEqual(self.ask(one)["elapsed_opportunities"], 1)
+        self.assertFalse(self.ask(one)["overdue"])
+        self.assert_one_run()
+
+        self.now = at("11:50")  # next mover has two, independent deadline role still one
+        two = self.read("queue")
         self.assertEqual(self.ask(two)["elapsed_opportunities"], 1)
         self.assertFalse(self.ask(two)["overdue"])
         self.assert_one_run()
