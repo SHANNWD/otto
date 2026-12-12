@@ -59,6 +59,10 @@ A consumer builds from Otto main once the slice it needs has landed there.
 | Agent hosts and boards HB-3 (host adapter, schedules from the slot table) | Task dispatch and flow TD-2a | Cadence as configuration, one source for every session's schedule |
 | Agent hosts and boards HB-4 (health) | Task dispatch and flow TD-4 | The load signal and quiet in missed slots |
 
+### Changes to active plans
+
+Both lanes use [Amend an existing plan](../../guidance/workstreams/amend-plan.md) on the accepted source revision. The Lead routes an accepted change to the affected orchestrator with its revision and checks the resulting assignments at the next check-in. Each orchestrator checks changed rows and immediate consumers with the dispatcher. Retain existing reservations and review counts. Cross-lane ordering stays with the Lead. A changed row alone cannot authorise a launch.
+
 ## Schedule and capacity
 
 **Slots** (owner's approval, 8 December 2026). Every 30 minutes, clear of astrid-dev's lane slots (:00, :05, :10, :15, :20 and :25, and 30 minutes later) and its Lead's :07 and :37. Nothing checks in between its two minutes.

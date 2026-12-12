@@ -26,6 +26,12 @@ These are priorities. Work can overlap whenever its recorded prerequisites permi
 
 This table describes the target. Today Otto has workspace settings, named guidance replacements and record templates. The complete organisation selector and upgrade flow still need [TM-2 through TM-5](projects/organisation-templates/tasks.md). Selection cannot assign a worker, change a review budget or authorize a publication.
 
+## Keep plans usable as work changes
+
+A team should be able to improve a running plan without restarting its work. Start with the missing outcome. Use [Amend an existing plan](../guidance/workstreams/amend-plan.md) to choose between clarifying a proof, adding a task, deferring it or asking the owner to change scope. New and amended tasks share a [difficulty rubric](../guidance/settings.md#default-execution-route). Consequences determine which decisions need independent challenge. Each workspace chooses its own worker bindings.
+
+[Organisation templates](projects/organisation-templates/plan.md#guidance-navigation) make the applicable procedures discoverable from a role or a parent procedure. The [software template](projects/software-development-template/plan.md#changing-an-active-plan) puts the change into practice. The orchestrator checks the actual assignment, the dispatcher reconciles grants and the Lead verifies the effect. Prove this in Otto dev before offering it to consumers. Keep one task table and preserve work in progress, ownership and review limits.
+
 ## How a change travels
 
 Take the recurring problem of an unanswered dependency. The [board protocol](../guidance/workstreams/boards.md) identifies the request, receiver, reply and last processed message. The [software template](projects/software-development-template/plan.md#shared-check-ins) tells a lane orchestrator to inspect evidence and follow the original request when overdue. The workspace names its sessions, escalation contacts and actual schedule.

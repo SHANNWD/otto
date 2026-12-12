@@ -23,8 +23,8 @@ The [active release](../releases/dispatch-mechanism.md) connects two lanes. Thei
 
 The [templates lane](../releases/organisations/briefs/templates.md) has prepared the first contracts for [Organisations from Otto](../releases/organisations.md). Implementation waits for D1 and the [required changes on main](../releases/organisations.md#joins-with-the-dispatch-mechanism).
 
-- [Organisation templates](organisation-templates/plan.md) provide an empty base and optional pinned templates. Two workspaces sharing a pin must preview an upgrade and retain local choices. Marketing tests the mechanism outside software development.
-- [Software development template](software-development-template/plan.md) packages shared engineering procedures. Prove them in Otto dev, then demonstrate a complete release from a fresh workspace using the installed package alone. Consumer owners control adoption.
+- [Organisation templates](organisation-templates/plan.md) provide an empty base and optional pinned templates. TM-5 connects each role and parent procedure to the applicable guidance. Two workspaces sharing a pin must preview an upgrade and retain local choices. Marketing tests the mechanism outside software development.
+- [Software development template](software-development-template/plan.md) packages shared engineering procedures, including [how a lane acts on a plan change](software-development-template/plan.md#changing-an-active-plan). Prove them in Otto dev, then demonstrate a complete release from a fresh workspace using the installed package alone. Consumer owners control adoption.
 
 ### Workspace delivery
 

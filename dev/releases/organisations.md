@@ -60,6 +60,8 @@ After D1, build on slices that have landed on Otto main. The shapes review appli
 | Task dispatch and flow TD-3 | Software development template SW-2 | Custody: claim, accept and release |
 | Agent hosts and boards HB-3 | Software development template SW-10 | The clean-room rehearsal on a supported host |
 
+The [Templates lane](organisations/briefs/templates.md#changing-a-plan) rehearses plan changes without widening a grant. TM-5 supplies direct navigation. SW-7 prepares the role guidance independently after D1. SW-8 proves the combined behaviour in Otto dev before T1 and SW-10 checks installed discovery after T1. The [strategy](../strategy.md#keep-plans-usable-as-work-changes) explains the division of responsibility.
+
 ## Cut line
 
 - **Never slips:** the template model, inheritance and upgrade; the software development template through Otto dev's adoption and the clean-room rehearsal; astrid-dev adopting the release and lane workflow (AD-4, now SW-9).
