@@ -235,6 +235,9 @@ def _row_effect(root, path, header, key, key_column, task_id, columns, change, v
             expected_cells[column] = value
     if not columns or any(column not in header or column in key_columns for column in columns):
         raise ValueError("table updates must name non-key columns in the header")
+    # Bind the same relative text to the table reader and the guarded file effect.
+    path = Path(path).as_posix()
+
     def transform(old):
         if old is None:
             raise ValueError("table file does not exist")
