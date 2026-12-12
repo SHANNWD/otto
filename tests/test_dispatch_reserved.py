@@ -106,6 +106,29 @@ class ReservedWorkerTests(unittest.TestCase):
             self.job().take("another")
         self.assertEqual(len(self.pids), 1)
 
+    def test_independent_local_proof_binds_current_reservation_and_keeps_custody(self):
+        job = self.job()
+        proof = self.serve(job).result
+        original = self.row()
+        mirror = self.root / "mirror"
+        git(self.root, "clone", "--bare", "--no-local", str(self.source), str(mirror))
+        branch = self.permit.task_branch
+        git(mirror, "fetch", str(job.path), f"refs/heads/{branch}:refs/heads/{branch}")
+        evidence = self.job().verify_local("worker", proof, source=mirror)
+        self.assertEqual((evidence.head, evidence.command_digest), (proof.head, proof.command_digest))
+        with self.assertRaises(HandoffError):
+            job.verify_local("worker", replace(proof, reply="other"), source=mirror)
+        with self.assertRaises(HandoffError):
+            self.job(permit=replace(self.permit, proof=WRITE)).verify_local("worker", proof, source=mirror)
+        reads = iter([True, False])
+        with self.assertRaises(HandoffError):
+            self.job(verify=lambda *_: next(reads)).verify_local("worker", proof, source=mirror)
+        self.assertEqual(self.row(), original)
+        self.assertEqual(len(self.pids), 1)
+        job.settle("worker", confirm_release=lambda *_: "release-a")
+        with self.assertRaises(HandoffError):
+            job.verify_local("worker", proof, source=mirror)
+
     def test_refused_grant_and_revocation_at_gate(self):
         refused = self.serve(self.job(verify=lambda *_: False))
         self.assertIsInstance(refused.attention, HandoffError)

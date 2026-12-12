@@ -54,6 +54,13 @@ assert Path('src/file').read_text() == 'change'""")
             self.assertEqual(job.prove(*self.reply, authorize_refresh=self.approve), result)
         with self.assertRaises(HandoffError):
             job.prove(*self.reply)
+        mirror = self.source.parent / "mirror"
+        git(self.source, "clone", "--bare", "--no-local", str(self.source), str(mirror))
+        git(mirror, "fetch", saved["path"], f"{result.head}:refs/heads/{result.task_branch}")
+        with self.assertRaises(HandoffError):
+            job.verify_local(self.take.agent, result, source=mirror)
+        receipt = job.verify_local(self.take.agent, result, source=mirror, authorize_refresh=self.approve)
+        self.assertEqual((receipt.base, receipt.head), (self.target, result.head))
         draft = Draft(result.repository, 42, result.task_branch, "main", self.fixture.base,
                       self.head, "open", True)
         fresh = replace(draft, head_sha=result.head)

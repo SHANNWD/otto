@@ -142,6 +142,7 @@ class PassTests(unittest.TestCase):
         self.assertEqual({row["phase"] for row in rows}, {"proved"})
         self.assertNotEqual(result["source"], result["destination"])
         self.assertTrue(all(row["worker_head"] != row["head"] for row in rows))
+        self.assertEqual(len({row["verified_tree"] for row in rows}), 2)
 
     def test_known_deferral_can_free_sibling_slot_but_failed_permit_cannot(self):
         from otto.dispatch_selection import selection_reader

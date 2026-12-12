@@ -68,6 +68,66 @@ def _clean(path, *, include_ignored=False):
         raise WorkspaceError("checkout contains uncommitted files")
 
 
+def _check_branches(source, base_branch, task_branch):
+    for branch in (base_branch, task_branch):
+        if not branch or branch.startswith("-") or branch == "HEAD":
+            raise WorkspaceError("invalid branch name")
+        _git(source, "check-ref-format", f"refs/heads/{branch}")
+
+
+def _check_delta(path, base, head, allowed_paths):
+    if (not allowed_paths or isinstance(allowed_paths, str)
+            or any(not isinstance(p, str) or "\0" in p or
+                   any(c in {"", ".", "..", ".git"} for c in p.split("/"))
+                   for p in allowed_paths)):
+        raise WorkspaceError("expected repository-relative allowed paths")
+    if head == base:
+        raise WorkspaceError("worker made no commit")
+    _git(path, "merge-base", "--is-ancestor", base, head)
+    # Reverts and the source of a rename count. Include merge resolutions.
+    changed = _git(path, "log", "--root", "--format=", "--name-only", "-z",
+                   "--no-renames", "--diff-merges=first-parent", f"{base}..{head}")
+    if not changed:
+        raise WorkspaceError("empty worker change")
+    for name in changed.removesuffix("\0").split("\0"):
+        if not any(name == p or name.startswith(p + "/") for p in allowed_paths):
+            raise WorkspaceError("worker changed a path outside the allowed scope")
+
+
+def _combined_tree(root, target, worker, expected_base=None):
+    """Require one shared base and a clean merge preserving the entire worker delta."""
+    base = _git(root, "merge-base", "--all", target, worker)
+    if "\n" in base or (expected_base is not None and base != expected_base):
+        raise WorkspaceError("rewritten destination or unexpected shared history")
+    tree = _git(root, "merge-tree", "--write-tree", target, worker)
+    diff = ("diff", "--raw", "--no-abbrev", "--no-renames", "-z")
+    delta = _git(root, *diff, base, worker)
+    if not delta or delta != _git(root, *diff, target, tree):
+        raise WorkspaceError("refresh changes the worker delta")
+    return tree
+
+
+def _check_command(argv, timeout):
+    if (not argv or isinstance(argv, str) or any(not isinstance(a, str) or "\0" in a for a in argv)
+            or type(timeout) not in (int, float) or not math.isfinite(timeout) or timeout <= 0):
+        raise WorkspaceError("expected proof arguments and a positive timeout")
+
+
+def _run_proof(proof, head_sha, argv, timeout, env=None):
+    try:
+        result = subprocess.run(argv, cwd=proof, env=_environment(env), timeout=timeout,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+    except (OSError, ValueError, OverflowError, subprocess.SubprocessError):
+        raise WorkspaceError("proof failed to run or timed out") from None
+    if result.returncode:
+        raise WorkspaceError(f"proof failed with exit {result.returncode}")
+    _clean(proof)
+    if (_git(proof, "rev-parse", "--verify", "HEAD") != head_sha
+            or _git(proof, "rev-parse", "--symbolic-full-name", "HEAD") != "HEAD"):
+        raise WorkspaceError("proof checkout moved")
+
+
 @dataclass(frozen=True)
 class Workspace:
     source: Path
@@ -103,24 +163,9 @@ class Workspace:
         return head
 
     def _verify_delta(self, allowed_paths):
-        if (not allowed_paths or isinstance(allowed_paths, str)
-                or any(not isinstance(p, str) or "\0" in p or
-                       any(c in {"", ".", "..", ".git"} for c in p.split("/"))
-                       for p in allowed_paths)):
-            raise WorkspaceError("expected repository-relative allowed paths")
         head = self._head()
-        if head == self.base_sha:
-            raise WorkspaceError("worker made no commit")
         _clean(self.path)
-        _git(self.path, "merge-base", "--is-ancestor", self.base_sha, head)
-        # Reverts and the source of a rename count. Include merge resolutions.
-        changed = _git(self.path, "log", "--format=", "--name-only", "-z",
-                       "--no-renames", "--diff-merges=first-parent", f"{self.base_sha}..{head}")
-        if not changed:
-            raise WorkspaceError("empty worker change")
-        for name in changed.removesuffix("\0").split("\0"):
-            if not any(name == p or name.startswith(p + "/") for p in allowed_paths):
-                raise WorkspaceError("worker changed a path outside the allowed scope")
+        _check_delta(self.path, self.base_sha, head, allowed_paths)
         return head
 
     def destination(self):
@@ -141,13 +186,7 @@ class Workspace:
         root = candidate.path
         _git(root, "fetch", "--no-tags", "--no-write-fetch-head", "--", str(self.path),
              f"refs/heads/{self.task_branch}")
-        if _git(root, "merge-base", "--all", target, worker) != self.base_sha:
-            raise WorkspaceError("rewritten destination or unexpected shared history")
-        tree = _git(root, "merge-tree", "--write-tree", target, worker)
-        diff = ("diff", "--raw", "--no-abbrev", "--no-renames", "-z")
-        delta = _git(root, *diff, self.base_sha, worker)
-        if not delta or delta != _git(root, *diff, target, tree):
-            raise WorkspaceError("refresh changes the worker delta")
+        tree = _combined_tree(root, target, worker, self.base_sha)
         head = _git(root, "-c", "user.name=Otto", "-c", "user.email=dispatch@example.invalid",
                     "commit-tree", tree, "-p", target, "-p", worker, "-m", "Combine authorized work")
         self.check_refresh(worker, target, paths)
@@ -162,9 +201,7 @@ class Workspace:
     def prove(self, head_sha: str, allowed_paths: tuple[str, ...], argv: tuple[str, ...],
               *, timeout: float = 300, env: Mapping[str, str] | None = None) -> None:
         """Run trusted argv with PATH and explicit env at the detached commit."""
-        if (not argv or isinstance(argv, str) or any(not isinstance(a, str) for a in argv)
-                or not math.isfinite(timeout) or timeout <= 0):
-            raise WorkspaceError("expected proof arguments and a positive timeout")
+        _check_command(argv, timeout)
         if self.verify(allowed_paths) != head_sha:
             raise WorkspaceError("worker head moved before proof")
         with TemporaryDirectory(dir=self.path.parent, prefix="proof-") as directory:
@@ -172,17 +209,7 @@ class Workspace:
             _clone(self.path, proof, self.task_branch)
             _git(proof, "checkout", "--detach", head_sha)
             _clean(proof, include_ignored=True)
-            try:
-                result = subprocess.run(argv, cwd=proof, env=_environment(env), timeout=timeout,
-                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL)
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                raise WorkspaceError("proof failed to run or timed out") from exc
-            if result.returncode:
-                raise WorkspaceError(f"proof failed with exit {result.returncode}")
-            _clean(proof)
-            if _git(proof, "rev-parse", "--verify", "HEAD") != head_sha:
-                raise WorkspaceError("proof checkout moved")
+            _run_proof(proof, head_sha, argv, timeout, env)
         if self.verify(allowed_paths) != head_sha:
             raise WorkspaceError("worker head moved during proof")
 
@@ -210,10 +237,7 @@ class Workspace:
 def check_source(source: Path, parent: Path, *, base_branch: str,
                  base_sha: str, task_branch: str) -> None:
     """Preflight before claiming. Repeat when actually creating the checkout."""
-    for branch in (base_branch, task_branch):
-        if not branch or branch.startswith("-") or branch == "HEAD":
-            raise WorkspaceError("invalid branch name")
-        _git(source, "check-ref-format", f"refs/heads/{branch}")
+    _check_branches(source, base_branch, task_branch)
     if parent.resolve().is_relative_to(source.resolve()):
         raise WorkspaceError("destination must be outside source")
     _current(source, base_branch, base_sha, task_branch)

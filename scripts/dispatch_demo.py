@@ -102,7 +102,7 @@ def demo(scope, *, mixed=False, refresh=False):
             raise RuntimeError("unexpected project scope")
         board_lock = Lock()
         destination = base
-        replies = {}
+        replies, verified = {}, {}
 
         def name(task):
             return task.split("/")[0].removeprefix("task:")
@@ -142,12 +142,28 @@ def demo(scope, *, mixed=False, refresh=False):
                 if choice == job.choice and replies[task] == head and target == destination:
                     return "offline-grant-" + project
 
-            return run_cli(job, "cli-" + project,
-                           (sys.executable, "-I", "-c", WORKER, str(gate),
-                            str(len(expected)), project, task),
-                           started=started, reply=reply, timeout=60,
-                           authorize_refresh=approve if refresh else None,
-                           env={"HOME": str(root), "PATH": os.environ["PATH"]})
+            agent = "cli-" + project
+            proof = run_cli(job, agent,
+                            (sys.executable, "-I", "-c", WORKER, str(gate),
+                             str(len(expected)), project, task),
+                            started=started, reply=reply, timeout=60,
+                            authorize_refresh=approve if refresh else None,
+                            env={"HOME": str(root), "PATH": os.environ["PATH"]})
+
+            # Reconstruct the two host refs separately, as a consumer would
+            # after saving the candidate. Keep the start mirror unchanged.
+            row = next(r for r in inspect_handoffs(job.store) if r["task"] == task)
+            artifact = json.loads(row["integration"]) if refresh else row
+            mirror = root / ("mirror-" + project)
+            git(root, "clone", "--bare", "--no-local", str(source), str(mirror))
+            git(mirror, "fetch", artifact["path"], f"{proof.head}:refs/heads/{row['branch']}")
+            receipt = job.verify_local(agent, proof, source=mirror,
+                                       authorize_refresh=approve if refresh else None)
+            if (receipt.head, receipt.command_digest) != (proof.head, proof.command_digest):
+                raise RuntimeError("local verification disagrees with author proof")
+            with board_lock:
+                verified[task] = receipt.tree
+            return proof
 
         completed = []
 
@@ -187,7 +203,8 @@ def demo(scope, *, mixed=False, refresh=False):
             if (row["phase"] != "proved" or row["launch"] != f"pid-{pid}"
                     or heads[task] != head or git(artifact["path"], "show", head + ":" + project) != task):
                 raise RuntimeError(f"{task}: saved proof does not match worker or artifact")
-            results.append(dict(task=task, pid=pid, head=head, worker_head=row["head"], phase=row["phase"]))
+            results.append(dict(task=task, pid=pid, head=head, worker_head=row["head"],
+                                phase=row["phase"], verified_tree=verified[task]))
         return dict(scope=scope, source=base, destination=destination, barrier=len(results), reservations=len(rig.sent),
                     completion_order=completed, recovered_after_reopen=results,
                     new_reservations_after_restart=len(rig.sent) - before)

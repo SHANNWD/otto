@@ -25,7 +25,7 @@ python3 scripts/dispatch_demo.py --scope project:alpha
 python3 scripts/dispatch_demo.py --scope project:beta
 ```
 
-The default lane has two ready tasks in separate projects. Each local Python process must see the other start before it can commit. Otto checks both artifacts in separate detached clones, reopens the coordinator and serves the same queue again. The JSON shows both PIDs, exact commit IDs, completion order and zero additional reservations. Project scope starts only that project's process. The command exits nonzero on any failed check and removes the disposable repositories. Save stdout if you want to keep the summary.
+The default lane has two ready tasks in separate projects. Each local Python process must see the other start before it can commit. Otto checks both artifacts in separate detached clones, reopens the coordinator and serves the same queue again. Each worker also gets a separate two-branch mirror for independent verification. The JSON shows both PIDs, exact commit IDs, independently verified trees, completion order and zero additional reservations. Project scope starts only that project's process. The command exits nonzero on any failed check and removes the disposable repositories. Save stdout if you want to keep the summary.
 
 This checkout example supplies simulated board, identity, clock and launch evidence through the test fixtures. It uses real admission, shared capacity, Git, workers and proof. It cannot contact a production queue or start a model. The importable dispatcher does not depend on these fixtures.
 
@@ -203,6 +203,45 @@ The host limit bounds concurrent callbacks. Otto admission controls actual worke
 A native take is durable before the parent receives it. Only the live parent can start a subagent. Bind a fresh agent label to the actual session in the host adapter. Have the worker wait, with no edit instructions. Record its launch in the authoritative event stream, including its binding, base, reservation cause and proof reference. After readback call `job.activate(take.agent, launch_reference)`. Only then send the assignment, checkout and permitted paths to that same worker. A CLI worker waits on a pipe until the corresponding acknowledgment succeeds. Configure its command to use arguments or a prompt file, since stdin closes after admission.
 
 On an authenticated reply, run `job.prove(agent, head, reply_reference)`. The reference identifies the saved response. The runner verifies ancestry, clean state and paths across history, runs the authorized command on a detached clone, then rechecks the head, base and grant. A successful local proof records the checked commit. It never pushes or merges. Before using it, recheck the current destination and task refs, any external checks, remaining claims and integration result. A new merge requires the workspace's normal merged-head proof.
+
+### Verify a saved candidate locally
+
+For an Otto claim or an external reservation, keep the same job and journal.
+After the parent saves the candidate, supply a **separate trusted mirror** with
+the authorized base and task branch under `refs/heads/`. Keep the original
+start mirror unchanged. A bare repository works.
+
+```python
+evidence = job.verify_local(agent, proof, source=mirror, timeout=300)
+```
+
+This checks the proved reply and current authority, reruns the permit's command
+in a fresh detached checkout, then checks the refs and authority again. For a
+refreshed candidate supply the same `authorize_refresh` callback. The task tip
+must be the combined commit. Its first parent must be the destination, and
+its tree must reproduce the clean merge with the original worker delta.
+
+An independent host without access to the journal can run the lower-level
+verifier from an installed package. Supply both full commit IDs from trusted
+observations and a test command selected by the host. For a local-only
+project use a stable identifier such as `local/sample`. The command does
+not need a Git remote, a hosted runner or provider credentials.
+
+```sh
+python3 -m otto.dispatch_local --source /srv/mirrors/sample.git \
+  --repository example/sample --task task:first/A-1 --attempt run-42 \
+  --base-branch main --base "$base_sha" --task-branch task/first/A-1 --head "$task_sha" \
+  --path src --path tests --timeout 120 -- python3 -B -m unittest discover -s tests
+```
+
+The standalone command checks the supplied refs, history, paths and test
+result. It trusts the caller to bind the mirror to the named repository,
+task and attempt. A successful call prints one JSON receipt with venue
+`local`, both commits, the verified tree and digests of the command and
+paths. Failure exits nonzero without a receipt. The host owns isolation,
+writer exclusion, remote freshness and any required hosted checks. Neither
+interface starts an author, changes custody, marks work accepted or merges.
+Use local evidence for acceptance only where the project's policy permits it.
 
 ### One clean refresh
 

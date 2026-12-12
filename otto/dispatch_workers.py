@@ -286,6 +286,39 @@ class _Execution:
                            (self.operation,))
         return self._proof(grant, head, reply, integration)
 
+    def verify_local(self, agent, proof, *, source, timeout=300, authorize_refresh=None):
+        """Independently rerun a proved attempt on a trusted two-ref mirror.
+
+        Read authority on both sides of the command, without holding a lock
+        across a test or changing the handoff, charge or canonical outcome.
+        """
+        from .dispatch_local import verify_local
+
+        def current():
+            with closing(self.store._index_open()) as db:
+                row = dict(self._row(db, agent, "proved"))
+            if (not _token(row["launch"]) or row["allocation"] != self.allocation
+                    or row["task"] != self.choice.task):
+                raise HandoffError("unexpected handoff identity")
+            with self._current(row["launch"]):
+                grant = self._permit()
+                self._workspace(row, grant)
+                integration = json.loads(row["integration"]) if row.get("integration") else None
+                if integration:
+                    self._check_refresh(authorize_refresh, row["head"], integration)
+                if self._proof(grant, row["head"], row["reply"], integration) != proof:
+                    raise HandoffError("proof does not match the recorded attempt")
+                return grant, row
+
+        grant, row = current()
+        evidence = verify_local(source=source, repository=self.repo, task=self.choice.task,
+                                attempt=self.attempt, base_branch=grant.base_branch,
+                                base=proof.base, task_branch=grant.task_branch, head=proof.head,
+                                paths=grant.paths, argv=grant.proof, timeout=timeout)
+        if current() != (grant, row):
+            raise HandoffError("handoff changed during independent verification")
+        return evidence
+
     def _allow_refresh(self, row, authorize, head, target):
         if "integration" not in row.keys() or target == self.base:
             raise HandoffError("refresh requires a compatible coordinator and a newer base")
