@@ -1,12 +1,14 @@
 """Externally reserved work uses Otto's real local custody, CLI gate and proof."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
 from threading import Barrier
 import unittest
+from unittest.mock import patch
 
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
 from otto.dispatch_workers import (HandoffError, Permit, Proof, dispatch_pass,
@@ -135,6 +137,67 @@ class ReservedWorkerTests(unittest.TestCase):
             self.job().take("replacement")
         with self.assertRaises(HandoffError):
             self.job().settle("worker", confirm_release=lambda *_: "unproved")
+
+    def interrupted_proof(self):
+        with patch("otto.dispatch_workspace.Workspace.prove", side_effect=InterruptedError):
+            self.assertIsInstance(self.serve(self.job()).attention, InterruptedError)
+        self.assertEqual(self.row()["phase"], "testing")
+        return self.row()
+
+    def test_interrupted_proof_requires_current_authority_and_exact_reply(self):
+        row = self.interrupted_proof()
+        reopened = self.job()
+        stopped = lambda current: "stop-a" if current == row else None
+        for job, observe in ((reopened, lambda _: None), (self.job(verify=lambda *_: False), stopped),
+                             (self.job(permit=replace(self.permit, policy="changed")), stopped),
+                             (self.job(grant=replace(self.reservation, receipt="other")), stopped)):
+            with self.assertRaises(HandoffError):
+                job.reconcile("worker", observe_stopped=observe)
+            self.assertEqual(self.row(), row)
+        reopened.reconcile("worker", observe_stopped=stopped)
+        self.assertEqual(json.loads(self.row()["recovery"])["stop"], "stop-a")
+        with self.assertRaises(HandoffError):
+            reopened.take("replacement")
+        for head, reply in ((self.base, row["reply"]), (row["head"], "substitute")):
+            with self.assertRaises(HandoffError):
+                reopened.prove("worker", head, reply)
+        proof = reopened.prove("worker", row["head"], row["reply"])
+        self.assertEqual(proof.head, row["head"])
+        self.assertEqual(len(self.pids), 1)
+
+    def test_stale_stop_cannot_reopen_a_second_interruption(self):
+        row = self.interrupted_proof()
+        job = self.job()
+
+        def competing_recovery(_):
+            job.reconcile("worker", observe_stopped=lambda _: "stop-b")
+            with patch("otto.dispatch_workspace.Workspace.prove", side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    job.prove("worker", row["head"], row["reply"])
+            return "stop-a"
+
+        with self.assertRaisesRegex(HandoffError, "changed"):
+            self.job().reconcile("worker", observe_stopped=competing_recovery)
+        self.assertEqual(self.row()["phase"], "testing")
+        self.assertEqual(json.loads(self.row()["recovery"])["stop"], "stop-b")
+
+    def test_unproved_hold_retires_only_after_stop_and_external_release(self):
+        job = self.job(limit=1)
+        job.take("worker")
+        row = self.row()
+        stopped = lambda current: "stop-a" if current == row else None
+        released = lambda choice, current: "release-a" if (choice, current) == (self.reservation, row) else None
+        for observe, confirm in ((stopped, None), (lambda _: None, released), (stopped, lambda *_: None)):
+            with self.assertRaises(HandoffError):
+                job.reconcile("worker", observe_stopped=observe, confirm_release=confirm)
+            self.assertEqual(self.row(), row)
+        self.job(limit=1).reconcile("worker", observe_stopped=stopped, confirm_release=released)
+        self.assertEqual(self.row()["phase"], "closed")
+        self.assertEqual(json.loads(self.row()["recovery"])["release"], "release-a")
+        with self.assertRaises(HandoffError):
+            job.take("replacement")
+        other = replace(self.reservation, grant="grant-b", receipt="receipt-b", task="task:beta/B")
+        self.job(grant=other, limit=1).take("second")
 
     def test_unrelated_commit_cannot_be_substituted(self):
         outcome = self.serve(self.job(), reply=lambda take: (self.base, "wrong-id"))

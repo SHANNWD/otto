@@ -68,6 +68,8 @@ The 32 development adapter tests passed with local Git and stubbed board, host a
 
 Ten reserved-worker tests passed in disposable repositories. Two competing parents acquired only one take. Moving the source between take and activation, overlapping files, exhausted capacity and a lost reply left the original fence in place. The read-only check on main at a0772fe found 43 of 52, 36 of 42 and 6 of 24 checked rows in the three lanes. There was no eligible new assignment. The first operator launch and the full TD-5a admission proof remain separate evidence.
 
+Three further external reservation tests bring the focused suite to 13. After independent stop evidence, only the original proof can retry under a current grant. A competing recovery invalidates a stale observation even at the same head. Retiring an unproved local hold requires separate release readback. The [consumer guide](../../../docs/astrid-dev-dispatch-adoption.md) covers these library callbacks. The installed bridge does not invoke them automatically.
+
 ### Private trial preparation after PD-13
 
 The owner assigned all Astrid merges to its lead and permitted private DT-5

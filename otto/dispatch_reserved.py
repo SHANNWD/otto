@@ -3,8 +3,9 @@
 The host still owns admission, reservations, liveness and release. Never convert
 a board comment into an Otto capacity receipt or mix backends in one wave.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import sqlite3
 
@@ -88,6 +89,46 @@ class ReservedDispatch(_Execution):
         if self.verify(self.choice, self.permit, launch) is not True:
             raise HandoffError("unconfirmed reservation or stale authority")
         yield
+
+    def reconcile(self, agent, *, observe_stopped, confirm_release=None):
+        """Recover an unproved handoff without starting or releasing a worker.
+
+        observe_stopped(row) must independently attest that the parent, worker
+        and proof have stopped. By default only an identical proof can retry.
+        To retire the local hold instead, confirm_release(reservation, row)
+        must read back the exact external release and clearance of custody.
+        Both observations return durable evidence references or refuse.
+        """
+        phases = ("testing",) if confirm_release is None else ("preparing", "taken", "active", "testing")
+        with closing(self.store._index_open()) as db:
+            prior = dict(self._row(db, agent, *phases))
+        if (prior["binding"] != self._digest(self.permit) or prior["path"] != str(self.path)
+                or prior["allocation"] != self.allocation or prior["task"] != self.choice.task):
+            raise HandoffError("different grant or handoff")
+        stopped = observe_stopped(dict(prior))
+        if not _token(stopped):
+            raise HandoffError("unverified stop, retain the attempt")
+        if confirm_release is None:
+            if not all(_token(prior[key]) for key in ("launch", "head", "reply")):
+                raise HandoffError("missing original proof identity")
+            with self._current(prior["launch"]):
+                if self._workspace(prior, self.permit)._head() != prior["head"]:
+                    raise HandoffError("worker head changed")
+            phase, release = "active", None
+        else:
+            release = confirm_release(self.choice, dict(prior))
+            if not _token(release):
+                raise HandoffError("missing external release evidence")
+            phase = "closed"
+
+        # Keep host reads outside the write lock. Chain recoveries so even an
+        # identical re-interruption at the same head invalidates older reads.
+        evidence = json.dumps(dict(stop=stopped, release=release, previous=_hash(prior["recovery"])))
+        with _write(self.store) as db:
+            if dict(self._row(db, agent, prior["phase"])) != prior:
+                raise HandoffError("handoff changed during reconciliation")
+            db.execute("UPDATE worker_handoffs SET phase=?,recovery=? WHERE operation=?",
+                       (phase, evidence, self.operation))
 
     def settle(self, agent, *, confirm_release):
         """Close a proved handoff only after the external host confirms release."""
