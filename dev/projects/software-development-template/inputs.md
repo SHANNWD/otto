@@ -38,6 +38,10 @@ No claim about product qualification.
 - [x] **O1 — Auto-merge:** Otto ships it as a configured effect, after proof on a disposable venue. Decided 5 December 2026.
 - [x] **D1 — Declared transitions' ruling against shipping astrid-dev's commands as defaults:** Leave the ruling; the lifecycle commands ship in this template, and DT-8 keeps only astrid-dev's local command families. Decided (owner, 5 December 2026, in the planning session: "I agree with your recommendations on those open issues").
 
+## Design direction
+
+Improve and exercise the shared development workflow in Otto first. Downstream adoption is a consumer choice. Custom roles and procedures are legitimate. The owner requested this direction on 12 December 2026. See the [strategy](../../strategy.md). Existing release gates, completed evidence, review budgets and consumer permissions stand.
+
 ## Source identities
 
 **Planning snapshot, not migration bases:**
