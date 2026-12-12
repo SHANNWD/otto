@@ -206,6 +206,30 @@ class FileEffectsTests(unittest.TestCase):
         self.assertEqual(effect.apply(), "tasks.md")
         self.assertEqual(self.path.read_text(), original.replace("a | first", "a | changed"))
 
+    def test_table_effects_share_relative_path_identity_and_replay(self):
+        for path in (Path("tasks.md"), "./tasks.md"):
+            with self.subTest(path=path):
+                self.path.write_bytes(TABLE.encode())
+                update = self.effects.update_table_row(
+                    self.root, path, HEADER, "A-1", {"Route": "S"}, task_id=True)
+                tick = self.effects.tick_table_row(
+                    self.root, path, HEADER, "A-1", task_id=True)
+                for effect in (update, tick):
+                    self.assertTrue(effect.needed())
+                    self.assertEqual(effect.apply(), "tasks.md")
+                    self.assertFalse(effect.needed())
+                    self.assertIsNone(effect.apply())
+                self.assertEqual(self.path.read_bytes(),
+                                 TABLE.replace("| X  | [ ]", "| S  | [x]").encode())
+
+    def test_relative_table_path_keeps_workspace_guards(self):
+        alias = self.root / "alias.md"
+        alias.symlink_to(self.path)
+        for path in (self.path.resolve(), Path("../tasks.md"), Path("alias.md")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.effects.tick_table_row(self.root, path, HEADER, "A-1", task_id=True)
+        self.assertEqual(self.path.read_bytes(), TABLE.encode())
+
     def test_tick_uses_current_row_and_preserves_or_sets_suffix(self):
         tick = self.effects.tick_table_row(
             self.root, "tasks.md", HEADER, "A-1", task_id=True,
