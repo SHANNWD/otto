@@ -23,7 +23,9 @@ from the same session, with ROLE set to the existing signed dispatcher name.
     python3 -I -B "$D" status --role "$ROLE"
     python3 -I -B "$D" journal --role "$ROLE"
 
-Use Python 3.11 or later. Compare the returned generation, session, PID, revision,
+Use an absolute Python 3.11+ interpreter. Verify it in the actual background
+launcher before reserving work. A login shell can select a different Python.
+Compare the returned generation, session, PID, revision,
 board tips and open tasks against your own session, assignments and Git. Read
 intervening comments in full. A tip is never a read acknowledgement. Status reads
 the last 50 comments per board. Inspect earlier history when needed. A missed
@@ -61,6 +63,16 @@ An invalid, blocked or stale packet must be corrected before GO. Agree on the
 exact bytes. The local adapter selects Astra high for X, Astra xhigh for S and
 Meta Muse Ember 1.1 for N before 16 December 2026 07:59 UTC. No model override,
 automatic fallback or spending authority. The parent verifies local access first.
+
+Run packet validation in the exact launch context. The N route checks for an
+existing Muse login file in the launcher's home or an explicitly configured
+Meta provider binding. This offline check detects missing configuration only.
+It cannot verify an account or a remaining allowance. If missing, stop before
+RESERVE. Never copy a credential from a session into a packet, command or log.
+The gated adapter supplies an environment-based binding to Muse via its stdin
+option and passes the verified prompt separately. Proof runs use a separate
+environment. The author command repeats the local check before creating a
+handoff. A stopped provider process after activation still holds its charge.
 
 ## GO, reservation and execution
 

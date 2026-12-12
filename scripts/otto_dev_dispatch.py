@@ -12,6 +12,8 @@ import sys
 
 HERE = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
+    if sys.version_info < (3, 11):
+        sys.exit("Use an absolute Python 3.11+ interpreter in the dispatcher shell")
     sys.path[:0] = [str(HERE / "lib"), str(HERE)]
 
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
@@ -22,7 +24,7 @@ from scripts.dispatcher_guard import guard
 from scripts.lane_checkpoint import LANES
 from scripts.otto_dev_eligibility import eligible
 from scripts.otto_dev_grant import verify_grant, _comment, _ORCHESTRATORS
-from scripts.otto_dev_routes import author_command, commit_reply
+from scripts.otto_dev_routes import author_command, author_environment, commit_reply
 from scripts.otto_dev_status import observe, _SCOPES
 
 RUN = "otto-organisations-2026-12"
@@ -180,6 +182,7 @@ def execute(args, cfg, store, coord):
         return dict(closed=choice.task, release=event["html_url"])
 
     verify(choice, grant, None)
+    env = author_environment(p["route"])
     root.mkdir(mode=0o700)
     (root / "packet.json").write_bytes(raw)
     prompt = root / "prompt"
@@ -208,8 +211,7 @@ def execute(args, cfg, store, coord):
 
     def run(bound):
         return run_cli(bound, agent, argv, started=started, timeout=3600, reply=reply,
-                       env={k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG")
-                            if k in os.environ})
+                       env=env)
 
     outcome, = dispatch_pass(choice.lane, [job], routes={p["route"]: run}, parallelism=1)
     if outcome.attention:
@@ -236,6 +238,7 @@ def main():
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
+        author_environment(p["route"])
         author_command(p["route"], now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
     cfg = json.loads((HERE / "host.json").read_text())

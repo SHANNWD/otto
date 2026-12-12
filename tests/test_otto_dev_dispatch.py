@@ -1,6 +1,7 @@
 """One disposable development assignment. Only external observations and model are stubs."""
 from argparse import Namespace
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,7 +15,9 @@ from test_otto_dev_eligibility import TD, HEADER
 from test_otto_dev_grant import pair, TD_SESSION
 
 
-class LocalSwitch(unittest.TestCase):
+class _LocalFixture(unittest.TestCase):
+    route = "X"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -22,11 +25,13 @@ class LocalSwitch(unittest.TestCase):
         coord = self.coord = root / "repo"
         coord.mkdir()
         git(coord, "init", "-q", "-b", "main")
-        commit(coord, f"dev/projects/{TD}/tasks.md", HEADER + "| TD-4 Write | X | — | result | test | [ ] |\n")
+        commit(coord, f"dev/projects/{TD}/tasks.md", HEADER + f"| TD-4 Write | {self.route} | — | result | test | [ ] |\n")
         self.base = commit(coord, "tests/test_result.py", """import unittest
+import os
 from pathlib import Path
 class Check(unittest.TestCase):
     def test_result(self):
+        self.assertNotIn('META_API_KEY', os.environ)
         self.assertEqual(Path('result').read_text(), 'pass')
 """)
         git(coord, "update-ref", "refs/remotes/origin/main", self.base)
@@ -38,13 +43,14 @@ class Check(unittest.TestCase):
         self.args = Namespace(role=kw["role"], packet=root / "packet", go=1, reserve=2,
                               session=TD_SESSION, operation="launch", state_dir=root,
                               seen=["174=6", "175=7", "177=2"], release=3)
-        self.p = dict(project=TD, row="TD-4", route="X", branch="main", base=self.base,
+        self.p = dict(project=TD, row="TD-4", route=self.route, branch="main", base=self.base,
                       tests=["test_result"], paths=["result"], prompt="Write pass.")
         raw = json.dumps(self.p).encode()
         self.args.packet.write_bytes(raw)
         digest = dev.packet(raw, self.args.role)[1]
         for c in (go, reserve):
             c["body"] = c["body"].replace("R.4", "TD-4").replace("a"*40, self.base).replace("b"*64, digest)
+            c["body"] = c["body"].replace("route: X", "route: " + self.route)
         self.posts = {1:go, 2:reserve}
         self.stub("read_comment", side_effect=self.posts.__getitem__)
         self.stub("guard")
@@ -59,6 +65,30 @@ class Check(unittest.TestCase):
     def execute(self):
         return dev.execute(self.args, dict(limit=2, revision="v1"), self.store, self.coord)
 
+
+class MetaSwitch(_LocalFixture):
+    route = "N"
+
+    def test_missing_route_access_creates_no_handoff_or_author_directory(self):
+        with patch.dict(os.environ, {"HOME": str(self.args.state_dir)}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "Meta author access"):
+                self.execute()
+        self.assertEqual(list(inspect_handoffs(self.store)), [])
+        self.assertFalse((self.args.state_dir / "author-2").exists())
+        self.worker.assert_not_called()
+
+    def test_meta_binding_only_reaches_stub_author_and_never_its_proof(self):
+        self.worker.return_value = python(
+            "import os; from pathlib import Path; "
+            "assert os.environ.get('META_API_KEY') == 'author-fixture'; "
+            "assert 'OTHER' not in os.environ; Path('result').write_text('pass')")
+        with patch.dict(os.environ, {"META_API_KEY": "author-fixture", "OTHER": "private"}):
+            result = self.execute()
+        self.assertNotIn("author-fixture", json.dumps(result))
+        self.assertNotIn("author-fixture", repr(inspect_handoffs(self.store)))
+
+
+class LocalSwitch(_LocalFixture):
     def test_one_worker_exact_proof_no_repeat_and_explicit_release(self):
         outcome = self.execute()
         row, = inspect_handoffs(self.store)

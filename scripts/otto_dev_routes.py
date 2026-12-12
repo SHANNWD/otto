@@ -7,7 +7,9 @@ dispatcher owns the commit if the sandbox protects .git, and always owns push.
 
 from datetime import datetime, timezone
 from hashlib import sha256
+import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,29 @@ import sys
 # 15 December 2026, 23:59 Pacific. Refuse starts at the boundary.
 META_STOP = datetime(2026, 12, 16, 7, 59, tzinfo=timezone.utc)
 VERSIONS = {"codex": "codex-cli 0.177.1", "muse": "Muse Code 1.4.28 (1.4.28-R10562.1)"}
+
+
+def author_environment(route: str) -> dict[str, str]:
+    """Build only the author CLI environment, never the proof environment.
+
+    This is a local prerequisite check, not an authenticated provider call.
+    Do not look up another session, read login contents or persist the result.
+    """
+    if route not in ("N", "X", "S"):
+        raise ValueError("unsupported ordinary author route")
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "TMPDIR", "LANG") if k in os.environ}
+    if route == "N":
+        key = os.environ.get("META_API_KEY", "")
+        if key.strip():
+            # A single bounded stdin write must fit before the CLI is exec'd.
+            if len(key.encode()) > select.PIPE_BUF or any(c.isspace() for c in key):
+                raise RuntimeError("invalid Meta author binding")
+            env["META_API_KEY"] = key
+        else:
+            home = Path(env.get("HOME", ""))
+            if not home.is_absolute() or not (home / ".config/muse/auth.json").is_file():
+                raise RuntimeError("Meta author access unavailable in this launcher; hold before reservation")
+    return env
 
 
 def _binary(name):
@@ -32,15 +57,30 @@ def _binary(name):
     return exe
 
 
-# run_cli uses stdin for its own gate. Only after activation, replace that
-# descriptor with the verified packet and exec the author under the same PID.
+# run_cli uses stdin for its own gate. After activation pass the verified
+# prompt on an open descriptor. Keep the provider binding out of tool shells.
 _PACKET = """import hashlib, os, sys, time
 path, digest, deadline, *command = sys.argv[1:]
 with open(path, 'rb') as packet:
     if hashlib.file_digest(packet, 'sha256').hexdigest() != digest:
         sys.exit('author packet changed')
     packet.seek(0)
-    os.dup2(packet.fileno(), 0)
+    key = os.environ.pop("META_API_KEY", "") if deadline else ""
+    if key:
+        read_end, write_end = os.pipe()
+        payload = key.encode()
+        if (len(payload) > os.fpathconf(write_end, "PC_PIPE_BUF")
+                or os.write(write_end, payload) != len(payload)):
+            sys.exit("invalid Meta author binding")
+        os.close(write_end)
+        os.dup2(read_end, 0)
+        os.close(read_end)
+        prompt_fd = os.dup(packet.fileno())
+        os.set_inheritable(prompt_fd, True)
+        command[command.index("--prompt-file") + 1] = f"/dev/fd/{prompt_fd}"
+        command.append("--api-key-stdin")
+    else:
+        os.dup2(packet.fileno(), 0)
 if deadline and time.time() >= float(deadline):
     sys.exit('Meta spending cutoff reached')
 os.execv(command[0], command)

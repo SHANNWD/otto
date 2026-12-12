@@ -11,7 +11,7 @@ from unittest.mock import patch
 from otto.dispatch_workers import _GATE
 ROOT = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
-    from otto_dev_routes import VERSIONS, author_command, commit_reply
+    from otto_dev_routes import VERSIONS, author_command, author_environment, commit_reply
 
 
 NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
@@ -23,6 +23,29 @@ class AuthorRoutes(unittest.TestCase):
                                               side_effect=lambda name: "/mock/" + name))
         self.version = self.enterContext(patch("otto_dev_routes.subprocess.check_output",
             side_effect=lambda argv, **_: VERSIONS[Path(argv[0]).name] + "\n"))
+
+    def test_only_meta_authors_receive_their_host_binding(self):
+        with patch.dict(os.environ, {"META_API_KEY": "fixture-only", "OTHER": "private",
+                                     "LANG": "C"}, clear=True):
+            self.assertEqual(author_environment("N"),
+                             {"LANG": "C", "META_API_KEY": "fixture-only"})
+            for route in ("S", "X"):
+                self.assertEqual(author_environment(route), {"LANG": "C"})
+            for route in ("", "T", "R"):
+                with self.assertRaises(ValueError):
+                    author_environment(route)
+            self.assertNotIn("fixture-only", repr(author_command("N", now=NOW)))
+
+    def test_cold_host_refuses_before_work_and_login_is_left_to_muse(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+                os.environ, {"HOME": tmp, "META_API_KEY": "  "}, clear=True):
+            with self.assertRaisesRegex(RuntimeError, "hold before reservation"):
+                author_environment("N")
+            login = Path(tmp) / ".config/muse/auth.json"
+            login.parent.mkdir(parents=True)
+            login.touch()
+            with patch.object(Path, "open", side_effect=AssertionError("read login")):
+                self.assertEqual(author_environment("N"), {"HOME": tmp})
 
     def test_astra_effort_and_sandbox(self):
         for route, effort in (("X", "high"), ("S", "xhigh")):
@@ -44,6 +67,37 @@ class AuthorRoutes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cutoff"):
                 author_command("N", now=t)
         self.assertEqual(self.version.call_count, 1)
+
+    @unittest.skipUnless(os.name == "posix", "local author hosts use POSIX")
+    def test_gated_meta_cli_receives_separate_prompt_and_no_inherited_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            fake = root / "muse"
+            fake.write_text("#!/bin/sh\n" + """
+test "$2" = "--provider" || exit 2
+test -z "$META_API_KEY" || exit 3
+while test "$1" != "--prompt-file" && test "$#" -gt 0; do shift; done
+test "$#" -gt 1 || exit 4
+case "$*" in
+  *--api-key-stdin*) test "$(cat)" = "fixture-only" || exit 5 ;;
+  *) exit 6 ;;
+esac
+cat "$2"
+""")
+            fake.chmod(0o700)
+            self.binary.side_effect = None
+            self.binary.return_value = str(fake)
+            packet = root / "prompt"
+            packet.write_text("verified instructions")
+            # Exercise the transport independently of the real wall clock.
+            with patch("otto_dev_routes.META_STOP", datetime(2100, 1, 1, tzinfo=timezone.utc)):
+                cmd = author_command("N", now=NOW, prompt_file=packet)
+            with patch.dict(os.environ, {"META_API_KEY": "fixture-only"}):
+                result = subprocess.run((sys.executable, "-I", "-c", _GATE, *cmd),
+                                        env=author_environment("N"), input=b"1",
+                                        capture_output=True, timeout=10)
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (0, b"verified instructions", b""))
 
     def test_no_fallback(self):
         for bad in ("web", "", "R", "x"):

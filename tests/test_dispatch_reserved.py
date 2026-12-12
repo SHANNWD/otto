@@ -138,6 +138,38 @@ class ReservedWorkerTests(unittest.TestCase):
         with self.assertRaises(HandoffError):
             self.job().settle("worker", confirm_release=lambda *_: "unproved")
 
+    def test_exited_author_needs_external_release_and_only_one_parent_can_close(self):
+        outcome = self.serve(self.job(), worker=python("import os; os._exit(1)"))
+        self.assertIsInstance(outcome.attention, HandoffError)
+        row = self.row()
+        self.assertEqual(row["phase"], "active")
+        self.assertFalse(row["head"])
+        stopped = lambda current: "stop-a" if current == row else None
+        with self.assertRaises(HandoffError):
+            self.job().reconcile("worker", observe_stopped=stopped)
+        self.assertEqual(self.row(), row)
+        barrier = Barrier(2, timeout=10)
+
+        def released(choice, current):
+            self.assertEqual((choice, current), (self.reservation, row))
+            barrier.wait()
+            return "release-a"
+
+        def close(_):
+            try:
+                self.job().reconcile("worker", observe_stopped=stopped, confirm_release=released)
+            except HandoffError:
+                return False
+            return True
+
+        with ThreadPoolExecutor(2) as parents:
+            self.assertCountEqual(parents.map(close, range(2)), [True, False])
+        self.assertEqual(self.row()["phase"], "closed")
+        self.assertEqual(json.loads(self.row()["recovery"])["release"], "release-a")
+        with self.assertRaises(HandoffError):
+            self.job().take("replacement")
+        self.assertEqual(len(self.pids), 1)
+
     def interrupted_proof(self):
         with patch("otto.dispatch_workspace.Workspace.prove", side_effect=InterruptedError):
             self.assertIsInstance(self.serve(self.job()).attention, InterruptedError)
