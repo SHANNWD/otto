@@ -15,6 +15,18 @@ Work in `banodoco/astrid-dev`. Evaluate the shared dispatcher in [Otto #304](htt
 6. Replay [the retained blocker fix](https://github.com/banodoco/astrid-dev/pull/4269). A late delivery acknowledgement for an earlier instruction cannot clear a newer stop, free capacity, transfer custody or create a review. Check held, free and pulse together. Only the matching instruction, admission and verified progress can resume that holder. Keep the review HOLD-to-finding path separate.
 7. For an interrupted external reservation, keep the same journal. The trusted host supplies independent evidence that the parent, worker and proof stopped to `ReservedDispatch.reconcile(agent, observe_stopped=...)`. Only a failed or interrupted testing phase may return to active for the original head and reply under current authority. No worker starts. To retire an unproved attempt, also supply `confirm_release(reservation, row)` as the release callback with evidence of the exact external release and custody clearance. Proved attempts still use `settle`. Uncertain evidence retains the charge.
 
+### R17 consumer replays
+
+Keep these [consumer cases](https://github.com/banodoco/otto/pull/304#issuecomment-7657154542)
+in the offline comparison. Record the revisions and the observed counts on both
+sides. A simulated pass cannot establish live authority.
+
+| Input | Evidence required |
+| --- | --- |
+| [Preview](https://github.com/banodoco/astrid-dev/pull/4304) with multiple providers and a stale priority pin | Compare the final eligible shortlist after capacity and provider selection. Match each route and next responsible parent. Zero launches and zero claims. |
+| [Author finished, CI pending](https://github.com/banodoco/astrid-dev/pull/4292), [delayed automatic run](https://github.com/banodoco/astrid-dev/pull/4295), lost board readback and restart | Preserve the original holder and overlap exclusions. Recover the exact pushed head and existing run. One push, one accepted proof, no author resume or repeated post. |
+| One review covering two repository ranges with partial readback | Exercise the actual consumer ledger in a disposable copy. Reopen after interruption. One entry, one round and one verdict. Reject a changed range and keep ambiguous evidence held. |
+
 ## Replace one family at a time
 
 - Start from the [Astrid snapshot](https://github.com/banodoco/astrid-dev/tree/41bbf4adf6e55c718f42bc9ca32b110798f57de4). Compare both heads again before each switch. Inventory actual schedules and parents separately from release files. Keep R17 unchanged. R18 portable generation is offline, timeline format has its own hosted proof and cost conditions, and R19 timeline integration is prepared with its timer off. No brief grants a start.

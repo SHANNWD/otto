@@ -109,6 +109,68 @@ def checkpoint(coord, args, p):
             result.stdout.strip() or "stale checkpoint")
 
 
+def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
+    """Observe an externally released empty author. No retry or release authority."""
+    role, session = args.role, args.session
+    orch, issuer = _ORCHESTRATORS[role]
+    choice = job.choice
+    task = choice.task.rsplit("/", 1)[1]
+    require(choice.repo == REPO and os.name == "posix", "unsupported retirement host or trial")
+    stop, release = read_comment(args.stop), read_comment(args.release)
+    original, reserved = _comment(reserve, board)
+    stopped, when = _comment(stop, board)
+    released, end = _comment(release, board)
+    require(reserved < when < end and len({f["message_id"] for f in
+            (original, stopped, released)}) == 3, "missing ordered retirement receipts")
+    for fields, kind, sender, target, source, destination in (
+            (stopped, "STATUS", orch, role, issuer, session),
+            (released, "RELEASE", role, orch, session, issuer)):
+        expected = dict(run=RUN, type=kind, task=task, route=choice.route, base=choice.base,
+                        packet_sha256=packet_digest, reply_to=reserve["html_url"],
+                        to=target, from_session=source, to_session=destination, **{"from": sender})
+        require(all(fields.get(k) == v for k, v in expected.items()), "wrong retirement receipt")
+
+    def confirm(event, statement):
+        content = event["body"].replace("\r\n", "\n").split("\n\n", 1)[1]
+        require(content.rsplit("\nSigned: ", 1)[0].strip() == statement,
+                "missing exact retirement statement")
+
+    def attempt(row):
+        return sha256(row["launch"].encode()).hexdigest()
+
+    def no_worker(row):
+        require(row["phase"] == "active" and not any(row[k] for k in
+                ("head", "reply", "integration", "recovery")), "retain work or proof")
+        match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
+        require(match, "unknown worker identity")
+        confirm(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
+        try:
+            os.kill(int(match[1]), 0)
+        except ProcessLookupError:
+            return stop["html_url"]
+        raise ValueError("worker PID present, retain custody")
+
+    def cleared(_, row):
+        confirm(release, f"Released empty attempt {attempt(row)} after {stop['html_url']}")
+        status = observe(coord, role)
+        require(choice.task in status["open_tasks"] and
+                status["tips"][str(board)] == release["html_url"], "reconcile current project")
+        branch = job.permit.task_branch
+        refs = remote_refs(coord, job.permit.base_branch, branch)
+        require(refs.get("main") == status["main"] and branch not in refs,
+                "moving coordinator or published task branch")
+        guard(args)
+        no_worker(row)
+        job._workspace(row, job.permit).check_start()
+        expected = {f"refs/heads/{name} {choice.base}" for name in (job.permit.base_branch, branch)}
+        actual = _git(job.path, "for-each-ref", "--format=%(refname) %(objectname)")
+        require(set(actual.splitlines()) == expected, "unreconciled local refs")
+        return release["html_url"]
+
+    job.reconcile(agent, observe_stopped=no_worker, confirm_release=cleared)
+    return dict(retired=choice.grant, task=choice.task, release=release["html_url"])
+
+
 def execute(args, cfg, store, coord):
     raw = args.packet.read_bytes()
     p, digest = packet(raw, args.role)
@@ -153,6 +215,8 @@ def execute(args, cfg, store, coord):
 
     job = ReservedDispatch(store, choice, permit=grant, verify=verify,
                            scratch=args.state_dir, limit=cfg["limit"])
+    if args.operation == "retire":
+        return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "settle":
         reserve = authority()
         event = read_comment(args.release)
@@ -181,6 +245,7 @@ def execute(args, cfg, store, coord):
         job.settle(agent, confirm_release=released)
         return dict(closed=choice.task, release=event["html_url"])
 
+    require(args.operation == "launch", "unknown operation")
     verify(choice, grant, None)
     env = author_environment(p["route"])
     root.mkdir(mode=0o700)
@@ -225,14 +290,21 @@ def execute(args, cfg, store, coord):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal"))
+    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire"))
     parser.add_argument("--role", required=True, choices=LANES)
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--session")
-    for key in ("go", "reserve", "release", "pid", "generation"):
+    parser.add_argument("--control", type=Path)
+    for key in ("go", "reserve", "release", "stop", "pid", "generation"):
         parser.add_argument("--" + key, type=int)
     parser.add_argument("--seen", nargs=3)
     args = parser.parse_args()
+    host = HERE
+    if args.control is not None:
+        # A checked maintenance build can read the original installation's
+        # binding without switching the active bridge or serving new jobs.
+        require(args.operation == "retire", "control override is retirement only")
+        host = (args.control / "otto-current").resolve(strict=True)
     if args.operation == "packet":
         p, digest = packet(args.packet.read_bytes(), args.role)
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
@@ -241,9 +313,12 @@ def main():
         author_environment(p["route"])
         author_command(p["route"], now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
-    cfg = json.loads((HERE / "host.json").read_text())
+    cfg = json.loads((host / "host.json").read_text())
     root = Path(cfg["root"])
     args.state_dir = root / "control"
+    if args.control is not None:
+        require(args.control == args.state_dir.resolve(strict=True) and
+                host == args.control / ("otto-" + cfg["revision"]), "wrong retirement host")
     store = HandoffIndex(args.state_dir / "author-handoffs.sqlite3")
     require(list(store.binding[1:]) == cfg["index"], "unexpected handoff index")
     rows = inspect_handoffs(store)
@@ -258,7 +333,7 @@ def main():
         guard(args)
         return {**observe(coord, args.role), "binding": binding, "revision": cfg["revision"],
                 "shared_unsettled": [r for r in rows if r["phase"] != "closed"]}
-    require((args.state_dir / "otto-current").resolve(strict=True) == HERE, "superseded bridge")
+    require((args.state_dir / "otto-current").resolve(strict=True) == host, "superseded bridge")
     args.action = "check"
     return execute(args, cfg, store, coord)
 

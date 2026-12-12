@@ -139,6 +139,43 @@ schedule. Only a verified stop and fresh authority permit considering a same-hol
 resume. Count an uncertain send against the single resume allowance. Escalate
 an exhausted or ambiguous attempt to the Lead. The bridge never retries it.
 
+### Empty author after a verified exit
+
+This procedure never releases external custody or retries a launch. It retires
+one local charge **after** a separately authorised and recorded external release.
+A failed command with no journal row needs board reconciliation only. Keep the
+original reservation until its owner resolves it. Never apply this to a private
+trial, interrupted proof, uncertain provider call or checkout containing work.
+
+Freeze new starts for this scope. The original dispatcher and orchestrator
+independently verify the launch and all child processes stopped, no provider work,
+unpublished change, pending reply, proof or charge outside the local journal
+remains, and the original checkout is clean. Read all intervening instructions.
+If a hold is in force, stop here. Neither a timer nor a stopped PID is sufficient.
+
+Only after clearance, use the original project board, exact run, short task,
+route, base and packet digest, fresh message IDs and exact role UUIDs in the
+usual headers. Both receipts reply to RESERVE. Use the SHA-256 of the UTF-8
+journal launch string without a trailing newline as DIGEST. Before the usual
+signature, use these exact body lines, substituting the digest and full URL.
+
+1. Orchestrator to dispatcher, STATUS. `Stopped empty attempt DIGEST. No outstanding work or reply.`
+2. Dispatcher to orchestrator, RELEASE. `Released empty attempt DIGEST after STATUS_URL`
+
+While RELEASE is still the project tip, the bound dispatcher uses the original
+interpreter path and packet. A verified maintenance build can run this operation
+against the existing installation without changing otto-current. The control
+directory argument is accepted only for retirement.
+
+    "$PYTHON" -I -B "$MAINTENANCE/scripts/otto_dev_dispatch.py" retire \
+      --control "$CONTROL" --role "$ROLE" --packet "$PACKET" \
+      --session "$SESSION" --pid "$PID" --generation "$GEN" \
+      --go "$GO_ID" --reserve "$RESERVE_ID" --stop "$STATUS_ID" --release "$RELEASE_ID"
+
+Verify the closed row and both receipt links. Preserve the clone, journal and
+open task. A later attempt needs its own authority. On any refusal reconcile
+the original attempt with the Lead. Never create a replacement receipt by guessing.
+
 ## Host installation
 
 Use one canonical local control directory alongside the coordinator checkout
@@ -177,7 +214,9 @@ against the wheel before use.
    fresh packet. Set base to the full Astrid main SHA, keep the six exact
    paths, trial identities and three probes. Replace the prompt with the
    reviewed assignment including the current contract and behavior. Run
-   packet preflight. If main moves before activation, reconcile the original
+   packet preflight again **in the actual launcher before RESERVE**. A six-file
+   comparison informs a fresh assignment but never replaces exact tip equality.
+   If main moves before activation, reconcile the original
    reservation before preparing a new packet. Do not retry a launch.
 3. The known baseline on Astrid 34d2de3 fails before the task-accept test
    reaches its assertion. The existing private API call in scripts/otto_dev.py

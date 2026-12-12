@@ -21,8 +21,9 @@ class _LocalFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name).resolve()
-        coord = self.coord = root / "repo"
+        root = Path(tmp.name).resolve() / "control"
+        root.mkdir()
+        coord = self.coord = root.parent / "otto"
         coord.mkdir()
         git(coord, "init", "-q", "-b", "main")
         commit(coord, f"dev/projects/{TD}/tasks.md", HEADER + f"| TD-4 Write | {self.route} | — | result | test | [ ] |\n")
@@ -35,7 +36,7 @@ class Check(unittest.TestCase):
         self.assertEqual(Path('result').read_text(), 'pass')
 """)
         git(coord, "update-ref", "refs/remotes/origin/main", self.base)
-        index = root / "index"
+        index = root / "author-handoffs.sqlite3"
         index.touch()
         self.store = HandoffIndex(index)
         enable_handoffs(self.store)
@@ -140,3 +141,106 @@ class LocalSwitch(_LocalFixture):
         with self.assertRaisesRegex(ValueError, "proof failed"):
             self.execute()
         self.assertEqual(inspect_handoffs(self.store)[0]["phase"], "testing")
+
+
+class EmptyRetirement(_LocalFixture):
+    def setUp(self):
+        super().setUp()
+        self.worker.return_value = python("import os; os._exit(1)")
+        with self.assertRaisesRegex(ValueError, "exit 1"):
+            self.execute()
+        self.row, = inspect_handoffs(self.store)
+        self.args.operation = "retire"
+        self.args.stop, self.args.release = 3, 4
+        reserve = self.posts[2]
+        orch, issuer = dev._ORCHESTRATORS[self.args.role]
+        launch = self.launch_digest = dev.sha256(self.row["launch"].encode()).hexdigest()
+
+        def receipt(ident, kind, sender, target, source, destination, statement):
+            t = f"2026-12-12T13:13:0{ident}Z"
+            header = dict(line.split(": ", 1) for line in reserve["body"].split("\n\n")[0].splitlines())
+            header.update(type=kind, message_id=f"m{ident}", reply_to=reserve["html_url"],
+                          to=target, from_session=source, to_session=destination, **{"from": sender})
+            body = "\n".join(f"{k}: {v}" for k, v in header.items())
+            return dict(reserve, id=ident, created_at=t, updated_at=t,
+                        body=body + f"\n\n{statement}\n\nSigned: {sender}\n",
+                        html_url=reserve["html_url"][:-1] + str(ident))
+
+        self.posts[3] = receipt(3, "STATUS", orch, self.args.role, issuer, TD_SESSION,
+                                f"Stopped empty attempt {launch}. No outstanding work or reply.")
+        self.posts[4] = receipt(4, "RELEASE", self.args.role, orch, TD_SESSION, issuer,
+                                f"Released empty attempt {launch} after {self.posts[3]['html_url']}")
+        self.status = dict(main=self.base, open_tasks=[self.row["task"]],
+                           tips={"177": self.posts[4]["html_url"]})
+        self.stub("observe", return_value=self.status)
+
+    def test_exact_external_stop_and_release_retire_once_without_worker_or_tick(self):
+        out = self.execute()
+        self.assertEqual(out["retired"], self.row["operation"])
+        row, = inspect_handoffs(self.store)
+        self.assertEqual(row["phase"], "closed")
+        self.assertFalse(row["head"])
+        evidence = json.loads(row["recovery"])
+        self.assertEqual(evidence["stop"], self.posts[3]["html_url"])
+        self.assertEqual(evidence["release"], self.posts[4]["html_url"])
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.worker.assert_called_once()
+        self.assertTrue(Path(row["path"]).is_dir())
+
+    def test_uncertain_stop_or_wrong_receipts_preserve_charge(self):
+        for ident, old, new in ((3, self.launch_digest, "someone-else"), (3, "STATUS", "ACK"),
+                                (4, "RELEASE", "STATUS"), (4, self.posts[3]["html_url"], "different"),
+                                (4, TD_SESSION, "other"), (4, "Released", "Do not release. Released")):
+            post = self.posts[ident]
+            with self.subTest(old=old), patch.dict(post, body=post["body"].replace(old, new)):
+                with self.assertRaises(ValueError):
+                    self.execute()
+        with patch.object(dev.os, "kill", return_value=None):
+            with self.assertRaisesRegex(ValueError, "PID present"):
+                self.execute()
+        with patch.dict(self.status, tips={"177": "newer"}):
+            with self.assertRaisesRegex(ValueError, "current project"):
+                self.execute()
+        self.assertEqual(inspect_handoffs(self.store), (self.row,))
+
+    def test_published_branch_or_local_work_preserves_charge(self):
+        self.remote.return_value[self.row["branch"]] = self.base
+        with self.assertRaisesRegex(ValueError, "published"):
+            self.execute()
+        del self.remote.return_value[self.row["branch"]]
+        git(self.row["path"], "branch", "keep")
+        with self.assertRaisesRegex(ValueError, "local refs"):
+            self.execute()
+        (Path(self.row["path"]) / "work").write_text("keep")
+        with self.assertRaisesRegex(ValueError, "uncommitted"):
+            self.execute()
+        self.assertEqual(inspect_handoffs(self.store), (self.row,))
+
+    def test_maintenance_path_never_launches(self):
+        with patch.object(dev.sys, "argv", ["dispatch", "launch", "--role", self.args.role,
+                                           "--control", str(self.args.state_dir)]):
+            with self.assertRaisesRegex(ValueError, "retirement only"):
+                dev.main()
+        self.worker.assert_called_once()
+
+    def test_retirement_only_build_pins_the_original_installation(self):
+        control = self.args.state_dir
+        host = control / "otto-v1"
+        host.mkdir()
+        (control / "otto-current").symlink_to(host)
+        cfg = dict(root=str(control.parent), revision="v1", limit=2,
+                   index=list(self.store.binding[1:]))
+        argv = ["dispatch", "retire", "--role", self.args.role, "--session", TD_SESSION,
+                "--packet", str(self.args.packet), "--go", "1", "--reserve", "2",
+                "--stop", "3", "--release", "4", "--control", str(control)]
+        with patch.object(dev.sys, "argv", argv):
+            for bad in (dict(index=[0, 0]), dict(revision="other"), dict(limit=3)):
+                (host / "host.json").write_text(json.dumps({**cfg, **bad}))
+                with self.assertRaises(ValueError):
+                    dev.main()
+                self.assertEqual(inspect_handoffs(self.store), (self.row,))
+            (host / "host.json").write_text(json.dumps(cfg))
+            self.assertEqual(dev.main()["retired"], self.row["operation"])
+            self.assertEqual((control / "otto-current").resolve(), host)
+            self.worker.assert_called_once()
