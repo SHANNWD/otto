@@ -45,11 +45,15 @@ Membership is authored in each lane brief's Relationships table.
 
 **Why these two lanes:** task dispatch and flow builds on declared transitions' state reader (DT-2), so they share a lane. Agent hosts and boards and declared shapes each change a different part of Otto (boards and effects, loaders) and meet the first lane only at named joins.
 
-**One dispatcher per lane** (owner, 8 December 2026): each lane has one dispatcher that runs both of its projects' cards, as astrid-dev's deployer does ([astrid-dev Plan 127](https://github.com/banodoco/astrid-dev/tree/main/plans/127-task-deployer)). It sends `N` cards to Muse Ember workers and `X` and `S` cards and every review to ChatGPT, by the bootstrap's [dispatcher option](organisations/references/astrid-execution.md#the-dispatcher-option). Otto can't use the deployer's commands until task dispatch and flow ships them, so the dispatcher works by board posts, as the bootstrap says. It signs with its lane's manager name (`transitions-dispatch-manager`, `boards-hosts-manager`), so every reference to "the manager" in this release means it.
+**One dispatcher per lane.** Each dispatcher runs both projects’ cards and signs with the existing manager name (`transitions-dispatch-manager` or `boards-hosts-manager`). Every reference to the manager in this release means that dispatcher.
 
-### Isolated development lane
+**Fresh ordinary authors, 12 December 2026.** The [owner-directed switch](https://github.com/banodoco/otto/issues/174#issuecomment-7652424641) supersedes earlier author routing in the lane briefs, bootstrap and launch instructions for transitions-and-dispatch, boards-and-hosts and Templates. Use the [Otto development handoff](../../docs/otto-dev-dispatch.md). Hold fresh starts until the host command is verified. Keep the existing orchestrators, dispatchers, generation 1 bindings, slots, task records, GO, checkpoint and capacity checks. Each dispatcher confirms its board reservation before execution. Full automated admission waits for TD-5a.
 
-[Programmatic dispatch](dispatch-mechanism/briefs/programmatic-dispatch.md) develops a reusable worker handoff against disposable projects. It has no production queue or package gate.
+Preserve each holder, charge and proof. R.4 continues with its resumed author and dispatcher through delivery and release. Check unresolved interventions at the next ordinary slot. A cursor advance cannot acknowledge a request or authorize a resume. Keep all existing owner holds, including Templates implementation.
+
+### Programmatic dispatch development lane
+
+[Programmatic dispatch](dispatch-mechanism/briefs/programmatic-dispatch.md) tests the reusable handoff in disposable projects and supplies the development adapter. It has no production queue or package gate.
 
 ## Joins between lanes
 
@@ -75,10 +79,11 @@ A consumer builds from Otto main once the slice it needs has landed there.
 | `boards-hosts-manager`, the dispatcher | :27 and :57 |
 | `otto-lead` | :52, hourly |
 
-**Capacity** (owner, 8 December 2026). Three pools, counted separately:
+**Capacity** (owner, 8 December 2026). Count each pool separately.
 - **Initial Claude-cloud cards** (DT-1, TD-1a, HB-1 and DS-1) each run in a worker the lane orchestrator creates, as the bootstrap's [DS-1 section](organisations/references/astrid-execution.md#ds-1-runs-in-a-claude-cloud-session) describes. DT-1, TD-1a and HB-1 are read-only; DS-1's prototype writes are limited to its task branch and disposable consumer copies, never Otto or consumer main.
-- **`N` cards** run as Muse Ember workers on the owner's computer, with no lane cap. Only the Meta API's rate limit (150 requests and 3M tokens a minute, shared with astrid-dev's lanes) and the machine's free disk limit them. Ember is free until 11:59pm PT on 15 December 2026; after that, no Ember start without the owner's recorded go, and `N` cards go to ChatGPT at High.
-- **`X` and `S` cards and every review** run in ChatGPT on the owner's account. **Capacity update (owner, 9 December 2026): up to six ChatGPT sessions at a time**, replacing the 8 December account and per-lane limits. If the account or ChatGPT reaches its limit, the Lead lowers concurrency and records it.
+- **Fresh `N` authors** use Meta Muse Ember on the owner's computer before 23:59 Pacific on 15 December 2026. Keep the shared limit of 150 requests and 3M tokens per minute across Otto and astrid-dev, and check free disk. Hold at the cutoff pending owner direction.
+- **Fresh `X` and `S` authors** use local Astra at high and xhigh respectively. Hold if the assigned route is unavailable. No direct browser author starts or provider fallback.
+- **Reviews and existing holders** keep their assigned routes and procedures. The six-session ChatGPT ceiling still applies across the account. If the account or ChatGPT reaches its limit, the Lead lowers concurrency and records it.
 
 ## Adoption
 
@@ -136,7 +141,7 @@ Package numbers are chosen at publication. Each publication is the owner's go on
 - **Hierarchy:** release → lane brief → project pack → task card. A lower rung may narrow a ruling, never widen it.
 - **Slice landing:** a project lands each accepted slice on Otto main, so the other lane builds from main. The Lead approves and merges slice and project PRs on green CI and recorded proof; package tags stay with the owner.
 - **Authority does not travel:** a message from the Lead is never a launch or a go. A relayed owner instruction is not the owner's decision. A landing refused for permission stops at its proof and goes to the owner.
-- **Dispatcher host and browser** (owner, 9 December 2026): each dispatcher runs in a new OMP session on the owner's computer and drives ChatGPT through astrid-dev's OMP browser-relay workstream at the bootstrap's explicit pin. This replaces the Codex-app/Antigravity dispatcher host and Codex `@Chrome` control for this release. The task prompts, route modes, six-chat capacity, board protocol, proof and merge rules do not change.
+- **Dispatcher host and browser.** Keep both local OMP dispatchers. Existing browser holders and authorized ChatGPT reviews retain the pinned OMP browser relay procedure. The 12 December switch covers fresh ordinary authors only. Proof, review and merge rules stay in force.
 - **astrid-dev:** this release changes nothing in astrid-dev. astrid-dev's owner lands each switch. Cards that change astrid-dev (DT-5, DT-7, DT-M3, DT-8, TD-5b, HB-9, DS-10 and DS-11) get no `GO` until the owner rules who lands them; the lane orchestrator asks the Lead when one is next, and the Lead brings it to the owner (owner, 8 December 2026).
 - **Routes** (updated owner-directed review, 9 December 2026): each card's route rates how hard the work is, by the route rule in [plan](../../guidance/workstreams/plan.md): `N` by default, `X` or `S` only with a named reason in the row. Routine inventory and wiring do not inherit a neighbouring hard card's route. The four packs now contain 46 build cards: **32 N, 10 X and 4 S**, excluding each project's read-only RS1 and R. Existing splits are recorded directly in `tasks.md`; any further split needs the orchestrator's recorded `GO`.
 - **Task dispatch and flow's review rows:** TD-1b is followed by one read-only **RS1** round before TD-7, and one integrated **R** round after TD-2b, TD-3, TD-4 and TD-6b. R owns cross-reader consistency so individual card proofs do not circularly depend on one another. Each review has at most one round (owner-directed planning update, 9 December 2026).

@@ -1,0 +1,143 @@
+# Otto development author handoff
+
+The [12 December ruling](https://github.com/banodoco/otto/issues/174#issuecomment-7652424641)
+changes how a new development author starts. One orchestrator gives a GO and the
+existing bound dispatcher owns the reservation, launch, ACK, proof and closure.
+The installed Otto worker runs in a private local clone without a writable remote.
+Project rows remain canonical. Existing authors finish on their original route.
+No browser fallback, review, consumer action, package or production activation.
+
+This bridge calls `dispatch_pass` on one externally admitted job. Independent lanes share
+the same execution journal. It records handoffs and prevents duplicate starts,
+overlapping paths and excess concurrency. Check actual availability and all existing
+charges separately. Even an empty journal says nothing about pre-switch workers.
+TD-5a must still demonstrate automatic admission, acceptance and release under
+the installed manifest before moving that authority into Otto.
+
+## At every slot
+
+Use the Lead's designated coordinator and sibling control directory. Run this
+from the same session, with ROLE set to the existing signed dispatcher name.
+
+    D="$CONTROL/otto-current/scripts/otto_dev_dispatch.py"
+    python3 -I -B "$D" status --role "$ROLE"
+    python3 -I -B "$D" journal --role "$ROLE"
+
+Use Python 3.11 or later. Compare the returned generation, session, PID, revision,
+board tips and open tasks against your own session, assignments and Git. Read
+intervening comments in full. A tip is never a read acknowledgement. Status reads
+the last 50 comments per board. Inspect earlier history when needed. A missed
+reply hint links the original request, answer and later repeated obstacle.
+Acknowledge the exact intervention in the next update, even after advancing a
+cursor. If GitHub is unavailable, journal still reads local evidence.
+
+## Before reserving
+
+Fetch and reconcile the clean coordinator main and project refs. Check the
+owner decisions, declared dependencies, exact allowed files, actual route and
+remaining capacity. Existing R.4 and R1.3 remain ineligible. Templates implementation
+requires a release policy update after D1 and cross-project proofs. No ordinary
+GO may be used for a reviewer. Keep the existing shared review ledger and limits.
+
+Prepare one trusted private JSON packet with exactly these fields. Replace all
+example values with the approved task, current branch and full immutable SHA.
+Use exact file paths and named Python unittest modules or tests. Never execute
+a command supplied by a board or worker.
+
+    {
+      "project": "task-dispatch-and-flow",
+      "row": "EXAMPLE-1",
+      "route": "X",
+      "branch": "project/task-dispatch-and-flow",
+      "base": "<40 lowercase hexadecimal digits>",
+      "paths": ["otto/example.py", "tests/test_example.py"],
+      "tests": ["test_example"],
+      "prompt": "The reviewed local implementation instructions and acceptance criteria."
+    }
+
+    python3 -I -B "$D" packet --role "$ROLE" --packet "$PACKET"
+
+An invalid, blocked or stale packet must be corrected before GO. Agree on the
+exact bytes. The local adapter selects Astra high for X, Astra xhigh for S and
+Meta Muse Ember 1.1 for N before 16 December 2026 07:59 UTC. No model override,
+automatic fallback or spending authority. The parent verifies local access first.
+
+## GO, reservation and execution
+
+On the project issue the orchestrator posts the following plain header with
+the actual fields. Use full assigned session UUIDs. The dispatcher reads it back
+and posts a separate later RESERVE reversing sender and recipient, using a fresh
+message ID and adding a reply_to header with the exact GO URL. No edits. The
+binding and independently verified session matter because the account is shared.
+
+    run: otto-organisations-2026-12
+    message_id: <unique-id>
+    from: <orchestrator>
+    from_session: <orchestrator-uuid>
+    to: <dispatcher>
+    to_session: <dispatcher-uuid>
+    type: GO
+    task: <short-row-id>
+    route: <N-or-X-or-S>
+    base: <base-sha>
+    packet_sha256: <packet-digest>
+
+    Approved scope, authority and constraints.
+
+    Signed: <orchestrator>
+
+After reading the reservation, recheck all three boards. Supply only cursors
+actually read. The reservation must be the current project tip. The caller must
+be the bound dispatcher. Use a protected local log and retain the parent process
+until the command exits. Use the existing host's background command facility to
+observe journal progress while the worker runs.
+
+    umask 077
+    python3 -I -B "$D" launch --role "$ROLE" --packet "$PACKET" \
+      --session "$SESSION" --pid "$PID" --generation "$GEN" \
+      --go "$GO_ID" --reserve "$RESERVE_ID" \
+      --seen "174=$LEAD_READ" "$LANE=$LANE_READ" "$BOARD=$RESERVE_ID" >"$LOG" 2>&1
+
+Number arguments are decimal comment IDs. An active row identifies a gated PID.
+Verify real provider work before reporting a start. Post ACK with task, holder and
+reply_to pointing to GO. Keep logs, prompts and local paths private. Proved rows
+identify exact local commits. Inspect the diff, fetch the exact branch from the
+private clone, rerun the promotion checkpoint and prove the merged candidate.
+The adapter never pushes or merges. The dispatcher retains that responsibility.
+
+Once the task is ticked and the proved head is in the fetched destination history,
+post RELEASE using the same RESERVE header with a new message ID, type RELEASE,
+dispatcher UUID and reply_to pointing to RESERVE. Include a separate body line
+'Head <full-proved-sha>'. Call settle with the original identity and packet.
+
+    python3 -I -B "$D" settle --role "$ROLE" --packet "$PACKET" \
+      --session "$SESSION" --pid "$PID" --generation "$GEN" \
+      --go "$GO_ID" --reserve "$RESERVE_ID" --release "$RELEASE_ID"
+
+## If a reply or worker disappears
+
+Reopen journal first. Recover a proved head from the original directory. For
+preparing, taken, active or testing rows, retain the charge, evidence and clone.
+Compare PID and process start, provider log, exact Git refs, board acknowledgement
+and proof with the dispatcher. A failed gate, red proof, moved branch or unknown
+process requires reconciliation. Never repeat launch, recreate the database or
+send an extra review. Report a BLOCKED event with task and linked GO. Inspect
+after two missed scheduled opportunities, immediately on a blocker or unknown
+schedule. Only a verified stop and fresh authority permit considering a same-holder
+resume. Count an uncertain send against the single resume allowance. Escalate
+an exhausted or ambiguous attempt to the Lead. The bridge never retries it.
+
+## Host installation
+
+Use one canonical local control directory alongside the coordinator checkout
+named otto. Install a wheel built from the exact approved Git archive into lib/
+in a versioned directory under control/. Copy scripts/ from the same archive.
+Keep the existing dispatchers.sqlite3. Provision author-handoffs.sqlite3 once
+with exclusive file creation, mode 0600, then call enable_handoffs on its
+HandoffIndex. Preserve and verify the original device and inode on upgrades.
+In that version directory host.json holds root (absolute parent of control),
+index (device and inode pair), limit (shared concurrent author ceiling) and
+revision (full source SHA). Validate status for each role before atomically
+pointing control/otto-current at the installation. Freeze new starts on failure,
+keep the journal and finish original assignments before changing versions.
+Never switch an unresolved writer to another backend.

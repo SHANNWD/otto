@@ -1,0 +1,140 @@
+"""Only stub executables are reachable in the command tests."""
+from datetime import datetime, timedelta, timezone
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from otto.dispatch_workers import _GATE
+ROOT = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+    from otto_dev_routes import VERSIONS, author_command, commit_reply
+
+
+NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
+
+class AuthorRoutes(unittest.TestCase):
+    def setUp(self):
+        self.binary = self.enterContext(patch("otto_dev_routes.shutil.which",
+                                              side_effect=lambda name: "/mock/" + name))
+        self.version = self.enterContext(patch("otto_dev_routes.subprocess.check_output",
+            side_effect=lambda argv, **_: VERSIONS[Path(argv[0]).name] + "\n"))
+
+    def test_astra_effort_and_sandbox(self):
+        for route, effort in (("X", "high"), ("S", "xhigh")):
+            cmd = author_command(route, now=NOW)
+            self.assertEqual(cmd[0], "/mock/codex")
+            self.assertIn("gpt-6.3-astra", cmd)
+            self.assertIn(f'model_reasoning_effort="{effort}"', cmd)
+            self.assertEqual(cmd[cmd.index("--sandbox") + 1], "workspace-write")
+            self.assertEqual(cmd[-1], "-")
+
+    def test_standard_ember_until_exact_boundary(self):
+        stop = datetime(2026, 12, 15, 23, 59, tzinfo=timezone(timedelta(hours=-8)))
+        cmd = author_command("N", now=stop - timedelta(microseconds=1))
+        self.assertEqual(cmd[:8], ("/mock/muse", "exec", "--provider", "meta",
+                         "--model", "muse-ember-1.1", "--contributor-mode", "off"))
+        self.assertNotIn("--yolo", cmd)
+        self.assertEqual(cmd[cmd.index("--workspace") + 1], ".")
+        for t in (stop, stop.astimezone(timezone.utc) + timedelta(seconds=1)):
+            with self.assertRaisesRegex(ValueError, "cutoff"):
+                author_command("N", now=t)
+        self.assertEqual(self.version.call_count, 1)
+
+    def test_no_fallback(self):
+        for bad in ("web", "", "R", "x"):
+            with self.assertRaises(ValueError):
+                author_command(bad, now=NOW)
+        with self.assertRaises(ValueError):
+            author_command("N", now=NOW.replace(tzinfo=None))
+        self.binary.assert_not_called()
+        self.version.side_effect = None
+        self.version.return_value = "wrong"
+        with self.assertRaisesRegex(RuntimeError, "unexpected codex"):
+            author_command("X", now=NOW)
+        self.binary.side_effect = None
+        for bad in (None, "./muse"):
+            self.binary.return_value = bad
+            with self.assertRaisesRegex(RuntimeError, "missing absolute muse"):
+                author_command("N", now=NOW)
+
+    @unittest.skipUnless(os.name == "posix", "local author hosts use POSIX")
+    def test_gate_packet_and_isolated_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            work = root / "clone"
+            work.mkdir()
+            fake = root / "codex"
+            fake.write_text("#!/bin/sh\npwd\ncat\n")
+            fake.chmod(0o700)
+            self.binary.side_effect = None
+            self.binary.return_value = str(fake)
+            packet = root / "prompt"
+            with self.assertRaises(ValueError):
+                author_command("X", now=NOW, prompt_file=Path("prompt"))
+            packet.write_bytes(b"original")
+            cmd = author_command("X", now=NOW, prompt_file=packet)
+            self.assertNotIn("original", cmd)
+            def run(signal):
+                return subprocess.run((sys.executable, "-I", "-c", _GATE, *cmd),
+                                      input=signal, cwd=work, capture_output=True, timeout=10)
+            self.assertEqual(run(b"0").returncode, 125)
+            self.assertEqual(run(b"1").stdout, f"{work}\noriginal".encode())
+            packet.write_bytes(b"changed")
+            failed = run(b"1")
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn(b"packet changed", failed.stderr)
+
+
+class AuthorReply(unittest.TestCase):
+    def setUp(self):
+        from otto.dispatch_workspace import _git
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.git = lambda *args: _git(self.root, *args)
+        self.git("init", "--template=")
+        (self.root / "base").write_text("base")
+        self.git("add", "base")
+        self.git("-c", "user.name=Original", "-c", "user.email=base@example.invalid",
+                 "commit", "-m", "base")
+
+    def commit(self, *files):
+        return commit_reply(self.root, paths=files, task="task:demo/A")
+
+    def test_literal_names_and_clean_repeat_with_disabled_hooks(self):
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\ntouch side-effect\nexit 1\n")
+        hook.chmod(0o700)
+        (self.root / "[brackets]").write_text("new")
+        (self.root / "base").write_text("updated")
+        before = self.git("rev-parse", "HEAD")
+        with patch.dict(os.environ, {"GIT_DIR": "/invalid"}):
+            result = self.commit("base", "[brackets]")
+        self.assertNotEqual(before, result)
+        self.assertEqual(self.git("rev-parse", "HEAD"), result)
+        self.assertFalse((self.root / "side-effect").exists())
+        self.assertEqual(self.git("log", "-1", "--format=%an <%ae>"), "Otto <dispatch@example.invalid>")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(self.commit("base"), result)
+
+    def test_no_partial_stage_on_outside_change(self):
+        (self.root / "base").write_text("updated")
+        (self.root / "other").write_text("accidental")
+        with self.assertRaisesRegex(ValueError, "unexpected author"):
+            self.commit("base")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.git("add", "other")
+        with self.assertRaisesRegex(ValueError, "unexpected author"):
+            self.commit("base")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "other")
+
+    def test_rename_checks_source_and_staged_delete(self):
+        self.git("mv", "base", "renamed")
+        with self.assertRaisesRegex(ValueError, "unexpected author"):
+            self.commit("renamed")
+        self.commit("base", "renamed")
+        self.assertEqual(self.git("ls-files"), "renamed")

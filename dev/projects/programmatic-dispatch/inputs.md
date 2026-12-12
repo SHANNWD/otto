@@ -16,11 +16,11 @@
 
 **Review rounds:** No additional formal round for this isolated prototype. The owner requested independent Astra design challenges. Consumers keep their existing declared review budgets.
 
-**Run start:** Owner direction on 12 December 2026 to develop and test in isolation under the Codex parent. No activation or release.
+**Initial run:** Owner direction on 12 December 2026 to develop and test in isolation under the Codex parent. No activation or release.
 
 ## Owner decisions
 
-None.
+On 12 December 2026 the [owner-directed switch](https://github.com/banodoco/otto/issues/174#issuecomment-7652424641) extended scope to new ordinary Otto development authors only. Use the [host procedure](../../../docs/otto-dev-dispatch.md) for existing grants in transitions-and-dispatch, boards-and-hosts and Templates. Keep the current sessions, generation 1 bindings, slots, canonical tasks, GO, checkpoint, review budgets, spending limits and owner holds. Keep R.4 with its resumed author through proof, delivery and release. This decision grants no additional GO and leaves TD-5a open.
 
 ## Selection scope
 
@@ -32,7 +32,7 @@ The owner requested implementation of four behaviors on 12 December. The compari
 
 ## Source identities
 
-Otto base `6b6f151e4650d03031e0e865499d22f76e6a65a5`. Astrid's [original instructions](https://github.com/banodoco/astrid-dev/blob/d2c372aa921f19d5f4414b33388ac9a72d3ff42b/agent/roles/deployer/native-astra.md) and [implementation examined](https://github.com/banodoco/astrid-dev/tree/b556b3f8df4d0b3fad05681b7c6d2e941ed160b8) are separate revisions. The target is an isolated Otto development branch.
+Otto base `6b6f151e4650d03031e0e865499d22f76e6a65a5`. Astrid's [original instructions](https://github.com/banodoco/astrid-dev/blob/d2c372aa921f19d5f4414b33388ac9a72d3ff42b/agent/roles/deployer/native-astra.md) and [implementation examined](https://github.com/banodoco/astrid-dev/tree/b556b3f8df4d0b3fad05681b7c6d2e941ed160b8) are separate revisions. The initial target was an isolated Otto development branch.
 
 ## References
 

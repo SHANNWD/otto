@@ -134,40 +134,11 @@ def _scratch(store, scratch):
     return root
 
 
-class Dispatch:
-    """A trusted parent reconstructs this from the original claim and live ports.
+class _Execution:
+    """One execution path after the owning coordinator confirms its reservation."""
 
-    authorize(choice) rechecks the grant, host, current base, provider policy
-    and prerequisites each time. It returns a Permit or refuses. No serialized
-    worker response can grant permission or choose its own proof.
-    """
-
-    def __init__(self, store, plan, receipt, *, refresh, authorize, scratch):
-        self.store, self.plan, self.receipt = store, plan, receipt
-        self.refresh, self.authorize = refresh, authorize
-        self.choice = plan.choice(receipt.task)
-        if len(self.choice.repositories) != 1:
-            raise HandoffError("split work into single-repository assignments")
-        self.repo, = self.choice.repositories
-        self.base = self.choice.bases[self.repo]
-        self.operation = receipt.operation_id
-        root = _scratch(store, scratch)
-        self.path = root / ("worker-" + _hash(self.operation))
-
-    def _permit(self):
-        grant = self.authorize(self.choice)
-        if not isinstance(grant, Permit):
-            raise HandoffError("worker permit unavailable")
-        return grant
-
-    def _digest(self, grant):
-        return _hash([self.plan.snapshot.identity.run, self.choice, self.receipt,
-                      str(grant.source), grant.base_branch, grant.task_branch,
-                      grant.paths, grant.proof, grant.policy])
-
-    def _current(self, launch=None):
-        return confirmed_worker(self.store, self.plan, self.receipt, refresh=self.refresh,
-                                started=launch is not None, launch_receipt=launch)
+    def _available(self, db, grant):
+        _available(db, self.choice, grant)
 
     def _row(self, db, agent, *phases):
         db.row_factory = sqlite3.Row
@@ -192,13 +163,13 @@ class Dispatch:
             with _write(self.store) as db:
                 if db.execute("""SELECT 1 FROM worker_handoffs WHERE
                         operation=? OR allocation=? OR agent=?""",
-                        (self.operation, self.receipt.allocation_id, agent)).fetchone():
+                        (self.operation, self.allocation, agent)).fetchone():
                     raise HandoffError("already taken, reconcile the original holder")
-                _available(db, self.choice, grant)
+                self._available(db, grant)
                 db.execute("""INSERT INTO worker_handoffs
                     (operation,allocation,task,agent,binding,repo,branch,paths,path,phase)
                     VALUES (?,?,?,?,?,?,?,?,?,'preparing')""",
-                    (self.operation, self.receipt.allocation_id, self.choice.task, agent,
+                    (self.operation, self.allocation, self.choice.task, agent,
                      self._digest(grant), self.repo, grant.task_branch, json.dumps(grant.paths),
                      str(self.path)))
         # Slow work never holds the coordinator or pool lock. An interruption
@@ -334,13 +305,55 @@ class Dispatch:
                        (json.dumps(integration), self.operation))
 
     def _proof(self, grant, head, reply, integration=None):
-        original = Proof(self.choice.task, self.receipt.attempt, self.receipt.allocation_id,
+        original = Proof(self.choice.task, self.attempt, self.allocation,
                          self.repo, self.base, head, _hash(grant.proof), reply)
         if not integration:
             return original
         return replace(original, base=integration["base"], head=integration["head"],
                        worker_head=head, refresh_receipt=integration["receipt"],
                        task_branch=grant.task_branch, base_branch=grant.base_branch)
+
+
+class Dispatch(_Execution):
+    """A trusted parent reconstructs this from the original claim and live ports.
+
+    authorize(choice) rechecks the grant, host, current base, provider policy
+    and prerequisites each time. It returns a Permit or refuses. No serialized
+    worker response can grant permission or choose its own proof.
+    """
+
+    def __init__(self, store, plan, receipt, *, refresh, authorize, scratch):
+        self.store, self.plan, self.receipt = store, plan, receipt
+        self.refresh, self.authorize = refresh, authorize
+        self.choice = plan.choice(receipt.task)
+        if len(self.choice.repositories) != 1:
+            raise HandoffError("split work into single-repository assignments")
+        self.repo, = self.choice.repositories
+        self.base = self.choice.bases[self.repo]
+        self.operation = receipt.operation_id
+        self.allocation = receipt.allocation_id
+        self.attempt = receipt.attempt
+        self.run = plan.snapshot.identity.run
+        root = _scratch(store, scratch)
+        self.path = root / ("worker-" + _hash(self.operation))
+
+    def _permit(self):
+        grant = self.authorize(self.choice)
+        if not isinstance(grant, Permit):
+            raise HandoffError("worker permit unavailable")
+        return grant
+
+    def _digest(self, grant):
+        return _hash([self.plan.snapshot.identity.run, self.choice, self.receipt,
+                      str(grant.source), grant.base_branch, grant.task_branch,
+                      grant.paths, grant.proof, grant.policy])
+
+    def _current(self, launch=None):
+        return confirmed_worker(self.store, self.plan, self.receipt, refresh=self.refresh,
+                                started=launch is not None, launch_receipt=launch)
+
+    def belongs(self, scope):
+        return self.choice.task in self.plan.snapshot.scope.tasks_for(scope)
 
     def reconcile(self, agent, *, observe_stopped, close=False):
         """Never replace a writer. An independent host adapter must attest that
@@ -441,8 +454,8 @@ def dispatch_pass(scope, jobs, *, routes, parallelism, on_result=None):
         raise HandoffError("repeated task")
     for job in jobs:
         if (job.store.binding != jobs[0].store.binding or
-                job.plan.snapshot.identity.run != jobs[0].plan.snapshot.identity.run or
-                job.choice.task not in job.plan.snapshot.scope.tasks_for(scope)):
+                job.run != jobs[0].run or
+                not job.belongs(scope)):
             raise HandoffError("foreign coordinator, run or scope")
 
     return _run(jobs, lambda job: routes[job.choice.route](job), parallelism, on_result)
