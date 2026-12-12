@@ -10,7 +10,11 @@ from otto.dispatch_review import (
     record_verdict, start_review,
 )
 from test_dispatch_admission import Rig, card, raw_manifest
-from test_dispatch_review import PROJECT, REPORT, FIX, review_budget
+from test_review_budget import REPORT, budget as review_budget
+
+
+PROJECT = "task-dispatch-and-flow"
+FIX = f"task:{PROJECT}/RS1.1"
 
 
 class RangeReviewTests(unittest.TestCase):
