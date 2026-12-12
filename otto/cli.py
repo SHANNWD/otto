@@ -1139,7 +1139,9 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
               file=sys.stderr)
         return 1
     from .declarations import Invocation
-    inv_value = Invocation(f"task-{args.task_command}", workspace.root, {}, workspace=workspace)
+    arguments = {"at": args.at} if args.task_command == "pulse" and args.at else {}
+    inv_value = Invocation(f"task-{args.task_command}", workspace.root, arguments, workspace=workspace)
+    next_mover_opportunities = None
     try:
         if snapshot_provider is not None:
             snapshot, health = snapshot_provider(workspace), None
@@ -1157,6 +1159,12 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         scope = canonical_scope(args.scope or snapshot.scope.workspace)
         end = utc(args.at) if args.at else snapshot.identity.observed_at
         window = Window.ending_at(end, args.window_seconds)
+        if snapshot_provider is None and args.task_command == "pulse":
+            from .dispatch_config import load_manifest
+            from .dispatch_ports import read_command_schedule
+            manifest = load_manifest(workspace.root / workspace.config.dispatch.manifest)
+            schedule = read_command_schedule(registry, manifest, inv_value, snapshot, window)
+            next_mover_opportunities = schedule.next_mover_counts()
     except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
         print(f"task view unavailable: {exc}", file=sys.stderr)
         return 1
@@ -1168,7 +1176,8 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         result = flow_view(snapshot, scope, window, health=health_value, invocation=inv_value)
         text = render_flow(result)
     else:
-        result = pulse_view(snapshot, window, health=health_value, invocation=inv_value)
+        result = pulse_view(snapshot, window, health=health_value, invocation=inv_value,
+                            next_mover_opportunities=next_mover_opportunities)
         text = render_pulse(result)
     if args.json:
         print(json.dumps(view_to_dict(result), ensure_ascii=False, indent=2, sort_keys=True))
@@ -1230,7 +1239,8 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
               file=sys.stderr)
         return 1
     from .declarations import Invocation
-    inv_value = Invocation("task-queue", workspace.root, {}, workspace=workspace)
+    arguments = {"at": args.at} if args.at else {}
+    inv_value = Invocation("task-queue", workspace.root, arguments, workspace=workspace)
     try:
         obligations = obligations_provider(workspace) if obligations_provider else None
         known_red_declaration, known_red_rules = None, {}
@@ -1298,8 +1308,14 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
             known_red_entries = tuple(entries)
             known_red_steward = known_red_declaration.steward
             known_red_deciders = deciders
+        schedule = None
+        if snapshot_provider is None:
+            from .dispatch_ports import read_command_schedule
+            schedule = read_command_schedule(registry, manifest, inv_value, snapshot, window)
         view = build_queue(snapshot, obligations, now=end, health=health,
                            window=window, invocation=inv_value,
+                           next_mover_opportunities=(schedule.next_mover_counts() if schedule else None),
+                           elapsed_opportunities=(schedule.deadline_count if schedule else None),
                            known_red_entries=known_red_entries,
                            known_red_steward=known_red_steward,
                            authorized_deciders=known_red_deciders)
@@ -1318,6 +1334,8 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         payload["owed_by"] = owed_by
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
+        if not view.complete:
+            print("coverage=unknown")
         print(render_queue(entries), end="")
     return 0
 

@@ -414,10 +414,10 @@ def task_flags(snapshot, scope, window, *, counts=None, capacity=None, health_ob
             add("READINESS CHECK", task, tuple(f.code for f in own) or ("CHECK",),
                 "dispatch.readiness", "orchestrator",
                 own[0].action if own else "confirm-condition-or-repair-card")
-        if next_mover_opportunities and state.next_mover is not None \
-                and "orchestrator" in state.next_mover.role_ref \
-                and next_mover_opportunities.get(task, 0) >= 2:
-            add("ORCHESTRATOR NEXT MOVER", task, (next_mover_opportunities[task],),
+        elapsed = (next_mover_opportunities or {}).get(task)
+        if elapsed is not None and state.next_mover is not None \
+                and "orchestrator" in state.next_mover.role_ref and elapsed >= 2:
+            add("ORCHESTRATOR NEXT MOVER", task, (elapsed,),
                 "dispatch.elapsed-opportunities", "orchestrator",
                 "perform-named-transition-or-release")
     descendants = graph.descendants(scope)
@@ -532,8 +532,13 @@ def pulse_view(snapshot, window, *, health=None, invocation=None, thresholds=Non
                                      counts_unknown=counts_unknown))
     flags = _dedupe_flags(candidates)
     coverage_findings = _coverage_findings(snapshot, health_obs)
+    schedule_unknown = any(n is None for n in (next_mover_opportunities or {}).values())
+    if schedule_unknown:
+        coverage_findings += (Finding("schedule-coverage-unknown", "dispatch.cadence",
+                                     "elapsed next-mover opportunities are unknown",
+                                     "transport-owner", "observe-schedule"),)
     workspace_capacity = capacities.get(snapshot.scope.workspace)
-    healthy = not counts_unknown and health_obs.coverage == "complete" \
+    healthy = not counts_unknown and not schedule_unknown and health_obs.coverage == "complete" \
         and not health_obs.quiet_unknown \
         and workspace_capacity is not None and workspace_capacity.coverage == "complete"
     findings = tuple(snapshot.findings) + coverage_findings

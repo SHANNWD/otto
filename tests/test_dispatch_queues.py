@@ -161,6 +161,18 @@ class ContractFixtures(unittest.TestCase):
                 or e.signal_id == "orchestrator-next-mover"]
         self.assertEqual(len(mine), 1)
 
+    def test_unknown_next_mover_count_preserves_known_sibling(self):
+        tasks = ("task:alpha/A", "task:alpha/B", "task:alpha/C")
+        snap = snapshot(states={t: state(t, "proof", "HELD", mover=ORCH) for t in tasks})
+        counts = dict(zip(tasks, (None, 2, 1)))
+        for flags in ((), None):
+            with self.subTest(flags=flags):
+                view = build_queue(snap, flags=flags, next_mover_opportunities=counts)
+                movers = [e for e in view.entries if e.signal_id == "orchestrator-next-mover"]
+                self.assertEqual([e.subject for e in movers], [tasks[1]])
+                self.assertEqual(movers[0].obligation.elapsed_opportunities, 2)
+                self.assertEqual(view.coverage, "unknown")
+
     def test_Q06(self):
         task_b, task_a = "task:alpha/B", "task:alpha/A"
         proof = event("proof", task_b, "b1", "10:50", "B-proof")
