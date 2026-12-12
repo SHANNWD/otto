@@ -28,12 +28,15 @@ class DispatcherGuardTests(unittest.TestCase):
         (self.root / "omp").chmod(0o700)
         self.binary = self.root / "bin" / "omp"
         self.binary.parent.mkdir()
-        self.binary.symlink_to(sys.executable)
+        # macOS framework Python can re-exec with a different argv[0].
+        # Keep the fake omp name visible to ps without starting a real dispatcher.
+        self.binary.symlink_to("/bin/sh")
 
     def start(self, session):
-        process = subprocess.Popen([self.binary, "-c", "import time;time.sleep(60)",
-                                    "--resume", session], stdin=subprocess.DEVNULL,
+        process = subprocess.Popen([self.binary, "-c", "read line",
+                                    "--resume", session], stdin=subprocess.PIPE,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.stdin.close)
         self.addCleanup(self.stop, process)
         return process
 

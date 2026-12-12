@@ -41,6 +41,12 @@ The cards in each project's tasks table are the queue. Do not copy them here.
 - [Organisation templates tasks](../../../projects/organisation-templates/tasks.md)
 - [Software development template tasks](../../../projects/software-development-template/tasks.md)
 
+## Changing a plan
+
+Use [Amend an existing plan](../../../../guidance/workstreams/amend-plan.md) on the current source. After a change lands, address the Templates orchestrator once on [#133](https://github.com/banodoco/otto/issues/133) with the revision, affected IDs, changed waits and action due. At the next check-in reconcile the project branches and dispatcher view against main. Report remaining discrepancies, who can clear each and what can proceed. The Lead verifies the result. Keep [#134](https://github.com/banodoco/otto/issues/134) and [#135](https://github.com/banodoco/otto/issues/135) for their respective assignments.
+
+Before each grant, check the [difficulty reason](../../../../guidance/settings.md#default-execution-route), current holder, joins and allowed paths. Preserve existing routes until an authorised decision changes them. Before the first implementation grant verify D1 and the task’s own prerequisites against the installed controller. If it still admits contract work only, send the refusal to the Lead for a verified controller update. Never bypass it.
+
 ## How it runs
 
 Use the [local dispatcher procedure](../references/astrid-execution.md#templates-local-dispatcher). One pair runs both queues. No per-project managers, ChatGPT chats, browser relay, sentinel or cloud workers for this lane.
