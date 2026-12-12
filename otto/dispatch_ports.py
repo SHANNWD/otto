@@ -257,6 +257,146 @@ class HB3SchedulePort:
         return tuple(sorted(facts, key=lambda f: f.scheduled_for))
 
 
+class CommandSchedule:
+    """One command's declared HB slot table, snapshot and observation clock.
+
+    The named cadence reader supplies HB-3's normalized table (the same
+    shape used by host schedule). An optional row-level slot_lateness_minutes
+    is the measured bound supplied by that source, as in HB health; it is
+    not a dispatch setting. Missing or conflicting binding/bound evidence
+    is unknown for that actor, without hiding other actors' known slots.
+    """
+    def __init__(self, snapshot, window, table):
+        self.snapshot, self.window = snapshot, window
+        self.table = table
+        self.port = HB3SchedulePort(table) if table is not None else None
+        self.events = {event.ref: event for event in snapshot.events}
+        # Never restart an older obligation at a rolling window boundary.
+        self.start = min((window.start, *(e.evidence.created_at for e in snapshot.events)))
+        self._slots = {}
+
+    def _anchor(self, state):
+        if state.phase == "proof" and state.proof is not None:
+            return state.proof.evidence.created_at
+        if state.phase == "released":
+            return max((e.evidence.created_at for e in self.snapshot.events
+                        if e.task == state.task and e.kind == "released"), default=None)
+        if state.phase == "unheld":
+            return None
+        ref = state.instruction if state.phase == "resume-waiting" else state.current_stop
+        if ref is not None:
+            event = self.events.get(ref)
+            return event.evidence.created_at if event is not None else None
+        if state.phase in {"blocked", "proof", "resume-waiting"}:
+            return None
+        return state.reservation.evidence.created_at if state.reservation else None
+
+    @staticmethod
+    def _matches_role(key, role):
+        return key is not None and (key.role_ref == role or
+            key.role_ref.rsplit("/", 1)[-1] == role.removeprefix("role:"))
+
+    def _actor_slots(self, key, start):
+        from datetime import timedelta
+        from types import SimpleNamespace
+        if self.port is None:
+            return None
+        actors = [a for a in self.snapshot.actors if a.key == key]
+        if len(actors) != 1:
+            return None
+        actor = actors[0]
+        rows = [r for r in self.table["slots"]
+                if r.get("run") == self.snapshot.identity.run
+                and r.get("role") == actor.header_role
+                and r.get("session") == actor.header_session
+                and r.get("generation") == key.binding_generation]
+        if len(rows) != 1:
+            return None
+        row = rows[0]
+        minutes = row.get("slot_lateness_minutes")
+        if minutes is not None and (type(minutes) is not int or minutes < 0):
+            return None
+        binding = SimpleNamespace(actor=actor.header_role, run=self.snapshot.identity.run,
+                                  binding_id=row.get("binding_id"), session=actor.header_session,
+                                  generation=key.binding_generation)
+        try:
+            delay = timedelta(minutes=minutes) if minutes is not None else None
+            if ("schedule_version" in row
+                    and self.port.plan(binding).schedule_version != row["schedule_version"]):
+                return None
+            facts = self.port.slots_between(binding, start, self.window.end, expected_delay=delay)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError, OverflowError):
+            return None
+        return facts, delay
+
+    def _count(self, key, since):
+        from .dispatch_holders import elapsed_opportunities
+        if key is None or since is None or since > self.window.end:
+            return None
+        start = min(self.start, since)
+        cache_key = (key, start)
+        if cache_key not in self._slots:
+            self._slots[cache_key] = self._actor_slots(key, start)
+        observation = self._slots[cache_key]
+        if observation is None:
+            return None
+        slots, delay = observation
+        count = elapsed_opportunities(slots, since=since, observe_at=self.window.end)
+        return count if delay is not None else None
+
+    def next_mover_counts(self):
+        return {task: self._count(state.next_mover, self._anchor(state))
+                for task, state in self.snapshot.tasks.items()
+                if state.next_mover is not None and
+                "orchestrator" in state.next_mover.role_ref and state.lifecycle != "done"}
+
+    def deadline_count(self, role, scope, subject, opened_at, label):
+        """Count the declared deadline role, not the queue owner or a tick."""
+        state = self.snapshot.tasks.get(subject) if isinstance(subject, str) else None
+        if state is not None and label == "ORCHESTRATOR NEXT MOVER":
+            opened_at = self._anchor(state)
+        if state is not None and self._matches_role(state.next_mover, role):
+            return self._count(state.next_mover, opened_at)
+        graph = self.snapshot.scope
+        candidates = [actor.key for actor in self.snapshot.actors
+                      if self._matches_role(actor.key, role)
+                      and any(bound == scope or
+                              (bound in graph.scopes and scope in graph.descendants(bound))
+                              for bound in actor.scopes)]
+        return self._count(candidates[0], opened_at) if len(candidates) == 1 else None
+
+
+def read_command_schedule(registry, manifest, invocation, snapshot, window):
+    """Read the declared cadence source once, only for queue/pulse commands."""
+    cadence = manifest.other.get("cadence")
+    if cadence is None:
+        # Legacy workspaces need not declare a cadence, but no deadline can
+        # be proved from an absent declaration.
+        return CommandSchedule(snapshot, window, None)
+    if window.end != snapshot.identity.observed_at:
+        raise ValueError("schedule coverage unknown: command and snapshot clocks differ")
+    reader = registry.readers.get(cadence.slot_table)
+    if reader is None:
+        raise ValueError(f"schedule coverage unknown: {cadence.slot_table!r} is not registered")
+    try:
+        table = reader.func(invocation)
+    except Exception as exc:
+        raise ValueError(f"schedule coverage unknown: {cadence.slot_table!r} is unreadable") from exc
+    if isinstance(table, StateRead):
+        table = table.values
+    if (not isinstance(table, Mapping) or not isinstance(table.get("slots"), (tuple, list))
+            or any(not isinstance(row, Mapping) for row in table["slots"])):
+        raise ValueError("schedule coverage unknown: invalid declared HB slot table")
+    # Normalize the declared rows to HB-3's existing input shape, never
+    # infer minutes or manufacture a latency bound.
+    rows = [dict(row) for row in table["slots"]]
+    for row in rows:
+        if isinstance(row.get("due_minutes"), tuple):
+            row["due_minutes"] = list(row["due_minutes"])
+    table = {**table, "slots": rows}
+    return CommandSchedule(snapshot, window, table)
+
+
 def bind_capacity_store(registry, factory, *, name="dispatch.capacity-store", context_for=None):
     """Register the TD-2b observer through TD-7's existing named binding.
 
