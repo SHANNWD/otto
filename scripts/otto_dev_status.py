@@ -80,7 +80,7 @@ def _missed(boards, role):
     return flags
 
 
-def observe(coord: Path, role: str):
+def observe(coord: Path, role: str, *, handoffs=()):
     """Return observation hints, never launch authority, read cursors or an empty-worker claim."""
     lane_board, projects = LANES[role]
     release, lane = _SCOPES[lane_board]
@@ -109,6 +109,27 @@ def observe(coord: Path, role: str):
                     and hint["go"] == grants.get(task)):
                 del grants[task]
             latest[task] = hint
+    # Parked preparations stay open in the task table. Match both receipts
+    # to a proved release in this journal. Never infer closure from board prose
+    # or hide a later grant, unrelated reservation or blocked report.
+    for row in handoffs:
+        task = row["task"]
+        hint = latest.get(task)
+        if (row["phase"] != "closed" or not row["head"] or not hint
+                or hint["kind"] != "RESERVE" or not hint["go"]):
+            continue
+        board = projects[task.split("/")[0][5:]]
+        prefix = f"https://github.com/banodoco/otto/issues/{board}#issuecomment-"
+        if (not re.fullmatch(re.escape(prefix) + r"[1-9][0-9]*", row["recovery"] or "")
+                or not re.fullmatch(r"reserve-[1-9][0-9]*", row["allocation"])
+                or not re.fullmatch(r"go-[1-9][0-9]*", row["operation"])
+                or hint["url"] != prefix + row["allocation"].removeprefix("reserve-")
+                or hint["go"] != prefix + row["operation"].removeprefix("go-")
+                or grants.get(task, hint["go"]) != hint["go"]):
+            continue
+        grants.pop(task, None)
+        latest[task] = dict(hint, activity="proved-and-released", action="retain",
+                            reason="task-still-open", release=row["recovery"], head=row["head"])
     return dict(mode="observation-only", role=role, lane=lane, main=main,
                 checked=len(tasks)-len(opened), total=len(tasks), open_tasks=sorted(opened),
                 tips={str(n): rows[-1]["url"] for n, rows in boards.items()},

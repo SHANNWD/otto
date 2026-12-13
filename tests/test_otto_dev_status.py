@@ -31,7 +31,7 @@ def graph():
 
 
 class DevStatus(unittest.TestCase):
-    def observe(self, repo):
+    def observe(self, repo, handoffs=()):
         response = json.dumps({"data": {"repository": repo}})
         rows = [dict(task=TASK, progress="[ ]"),
                 dict(task="task:declared-transitions/DT-3c", progress="[x]")]
@@ -39,7 +39,7 @@ class DevStatus(unittest.TestCase):
                            side_effect=[response, MAIN, "", MAIN, ""]) as run,
               patch.object(status, "load_workspace"),
               patch.object(status, "preview", return_value={"tasks":rows})):
-            result = status.observe(ROOT, ROLE)
+            result = status.observe(ROOT, ROLE, handoffs=handoffs)
         self.assertEqual(len([c for c in run.call_args_list if c.args[0][0] == "gh"]), 1)
         return result
 
@@ -61,6 +61,29 @@ class DevStatus(unittest.TestCase):
         self.assertEqual(report["latest"][TASK]["activity"], "resume-reported")
         self.assertEqual(report["missing_task"], [entries[1]["url"], entries[3]["url"]])
         self.assertNotIn("author BLOCKED", json.dumps(report))
+
+    def test_closed_proof_matches_only_its_original_open_reservation(self):
+        repo = graph()
+        entries = repo["b177"]["comments"]["nodes"]
+        grant = event(177, 2, ORCH, ROLE, "GO", "prepare", "task: R.4")
+        reserve = event(177, 3, ROLE, ORCH, "RESERVE", "take",
+                        "task: R.4\nreply_to: " + grant["url"])
+        entries.extend([grant, reserve])
+        row = dict(task=TASK, phase="closed", head="b"*40, operation="go-2",
+                   allocation="reserve-3", recovery=grant["url"][:-1] + "4")
+        for change in (dict(phase="proved"), dict(head=None), dict(operation="go-1"),
+                       dict(allocation="reserve-1"), dict(recovery=None),
+                       dict(allocation="3"), dict(operation="2")):
+            report = self.observe(repo, [dict(row, **change)])
+            self.assertEqual(report["unanswered_go"], {TASK:grant["url"]})
+            self.assertEqual(report["latest"][TASK]["activity"], "reserved")
+        report = self.observe(repo, [row])
+        self.assertEqual(report["unanswered_go"], {})
+        self.assertEqual(report["open_tasks"], [TASK])
+        self.assertEqual(report["latest"][TASK]["activity"], "proved-and-released")
+        entries.append(event(177, 5, ORCH, ROLE, "GO", "amend", "task: R.4"))
+        report = self.observe(repo, [row])
+        self.assertEqual(report["unanswered_go"], {TASK:entries[-1]["url"]})
 
     def test_possible_missed_reply_across_boards(self):
         repo = graph()

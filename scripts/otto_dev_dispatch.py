@@ -247,13 +247,24 @@ def board_scope(p):
                     "overlap with held scope")
 
 
-def replacement_guard(cfg, p, go, reserve):
+def author_binding(p, digest):
+    # Local owner decision #134/7664728731. Keep eligibility and reservation on X.
+    if (p["project"], p["row"], p["route"], digest) == (
+            "organisation-templates", "TM-2", "X",
+            "4b83bbf5aacb5a3633752f2af01658da8003db84a8224b6c930f6b081e83dc52"):
+        return "S"
+    return p["route"]
+
+
+def replacement_guard(cfg, p, go, reserve, digest=None):
     require(type(cfg.get("limit")) is int and cfg["limit"] == 1, "one usable slot only")
     require(cfg.get("grants_after") == "2026-12-13T02:02:11Z", "unexpected epoch")
     board_scope(p)
     if p["row"] == "SW-7":
         require((go["id"], reserve["id"]) == (7664196388, 7664206757), "preserve incumbent")
         since = cfg["grants_after"]
+    elif digest and author_binding(p, digest) != p["route"]:
+        since = "2026-12-13T02:54:45Z"
     else:
         since = "2026-12-13T02:16:22Z"
     require(all(datetime.fromisoformat(x["created_at"]) > datetime.fromisoformat(since)
@@ -293,7 +304,7 @@ def execute(args, cfg, store, coord):
         verify_grant(go, reserve, board=board, role=args.role, session=args.session,
                      task=p["row"], route=p["route"], base=p["base"], packet=digest)
         if admission:
-            admission(cfg, p, go, reserve)
+            admission(cfg, p, go, reserve, digest)
         return reserve
 
     latest = None
@@ -349,7 +360,7 @@ def execute(args, cfg, store, coord):
                 "retain the original preparation and author")
 
     verify(choice, grant, None)
-    env = author_environment(p["route"])
+    env = author_environment(author_binding(p, digest))
     root.mkdir(mode=0o700)
     (root / "packet.json").write_bytes(raw)
     prompt = root / "prompt"
@@ -358,7 +369,7 @@ def execute(args, cfg, store, coord):
     prompt.write_text(instruction + "Otto dev author. Work only in this checkout on " + choice.task +
                       ". No push, publish, review, other worker, live post or production action. "
                       "Only change these files: " + json.dumps(p["paths"]) + "\n" + p["prompt"])
-    argv = author_command(p["route"], now=datetime.now(timezone.utc), prompt_file=prompt)
+    argv = author_command(author_binding(p, digest), now=datetime.now(timezone.utc), prompt_file=prompt)
     _git(root, "init", "--bare", "--template=", "source")
     _git(grant.source, "fetch", "--no-tags", "--update-shallow", "--", str(source),
          f"{ref}:refs/heads/{p['branch']}")
@@ -414,8 +425,8 @@ def main():
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
-        author_environment(p["route"])
-        author_command(p["route"], now=datetime.now(timezone.utc))
+        author_environment(author_binding(p, digest))
+        author_command(author_binding(p, digest), now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
     cfg = json.loads((host / "host.json").read_text())
     root = Path(cfg["root"])
@@ -435,7 +446,7 @@ def main():
         args.action = "check"
         args.pid, args.session, args.generation = (binding[k] for k in ("pid", "session", "generation"))
         guard(args)
-        return {**observe(coord, args.role), "binding": binding, "revision": cfg["revision"],
+        return {**observe(coord, args.role, handoffs=rows), "binding": binding, "revision": cfg["revision"],
                 "shared_unsettled": [r for r in rows if r["phase"] != "closed"]}
     require((args.state_dir / "otto-current").resolve(strict=True) == host, "superseded bridge")
     args.action = "check"
