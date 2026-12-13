@@ -467,3 +467,31 @@ class TM2AuthorBinding(unittest.TestCase):
                                (dict(tm2, route="N"), approved)):
             with self.subTest(packet=packet, digest=digest):
                 self.assertEqual(dev.author_binding(packet, digest), packet["route"])
+
+
+class TM2FreshPreparation(unittest.TestCase):
+    TASK = "task:organisation-templates/TM-2"
+    DIGEST = "f" * 64
+
+    def rows(self, *rows):
+        return tuple(dict(task=self.TASK, phase=phase, head=head) for phase, head in rows)
+
+    def test_only_an_approved_digest_beside_the_closed_retained_row(self):
+        tm2 = dict(project="organisation-templates", row="TM-2", route="X")
+        retained = self.rows(("closed", dev._TM2_RETAINED))
+        with patch.object(dev, "_TM2_FRESH", {self.DIGEST}):
+            self.assertTrue(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
+            self.assertEqual(dev.author_binding(tm2, self.DIGEST), "S")
+            refused = (
+                (tm2, "0" * 64, retained),
+                (dict(tm2, row="TM-3"), self.DIGEST, retained),
+                (dict(tm2, route="S"), self.DIGEST, retained),
+                (tm2, self.DIGEST, self.rows(("proved", dev._TM2_RETAINED))),
+                (tm2, self.DIGEST, self.rows(("closed", "a" * 40))),
+                (tm2, self.DIGEST, self.rows(("closed", dev._TM2_RETAINED), ("closed", "b" * 40))),
+                (tm2, self.DIGEST, ()),
+            )
+            for packet, digest, rows in refused:
+                with self.subTest(packet=packet, digest=digest, rows=rows):
+                    self.assertFalse(dev.fresh_preparation(packet, digest, self.TASK, rows))
+        self.assertFalse(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))

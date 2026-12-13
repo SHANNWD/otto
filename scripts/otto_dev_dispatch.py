@@ -310,12 +310,29 @@ _TM2_ON_S = {
 }
 
 
+# Lead ruling #134/7677259629: a fresh S author carries the retained TM-2
+# preparation forward at the current base. Only these exact packets, only
+# while the retained row stays closed at its original head.
+_TM2_RETAINED = "dea0d54dd9014f324fc19d1fa5730f316909546c"
+_TM2_FRESH = set()
+
+
 def author_binding(p, digest):
     # Keep eligibility and reservation on X.
     if (p["project"], p["row"], p["route"]) == ("organisation-templates", "TM-2", "X") \
-            and digest in _TM2_ON_S:
+            and digest in _TM2_ON_S | _TM2_FRESH:
         return "S"
     return p["route"]
+
+
+def fresh_preparation(p, digest, task, rows):
+    """Admit one fresh TM-2 author beside the untouched retained preparation."""
+    if (p["project"], p["row"], p["route"]) != ("organisation-templates", "TM-2", "X") \
+            or digest not in _TM2_FRESH:
+        return False
+    prior = [r for r in rows if r["task"] == task]
+    return (len(prior) == 1 and prior[0]["phase"] == "closed"
+            and prior[0]["head"] == _TM2_RETAINED)
 
 
 def replacement_guard(cfg, p, go, reserve, digest=None):
@@ -421,7 +438,9 @@ def execute(args, cfg, store, coord):
 
     require(args.operation == "launch", "unknown operation")
     if preparation_packs(p["project"], p["row"]):
-        require(not any(r["task"] == choice.task and r["head"] for r in inspect_handoffs(store)),
+        rows = inspect_handoffs(store)
+        require(not any(r["task"] == choice.task and r["head"] for r in rows)
+                or fresh_preparation(p, digest, choice.task, rows),
                 "retain the original preparation and author")
 
     verify(choice, grant, None)
