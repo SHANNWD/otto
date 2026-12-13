@@ -98,6 +98,37 @@ class CheckpointTests(unittest.TestCase):
                 self.assertIn("expected exactly", self.invoke("launch", task, project)["error"])
         self.assertIn("outside", self.invoke()["error"])
 
+    def test_templates_rows_read_from_project_branch_when_present(self):
+        self.identity.role = "templates-dispatcher"
+        self.identity.session = str(uuid4())
+        self.processes.return_value = ({123: "new"}, {123: {self.identity.session}})
+        gate.dispatcher_guard.guard(self.identity)
+        self.seen = ["174=1", "133=2", "134=3"]
+        self.read.return_value = {"b174": issue(174, 1), "b133": issue(133, 2), "b134": issue(134, 3)}
+        main = (ROOT / "dev/projects/organisation-templates/tasks.md").read_text(encoding="utf-8")
+        branch = main + "\n| TM-9.1 Repair | S | TM-2 | x | y |\n"
+        shown = []
+
+        def git(command, *args, project_ref=True):
+            if command == "rev-parse":
+                if "project/" in args[-1]:
+                    if not project_ref:
+                        raise ValueError("missing ref")
+                    return "b" * 40
+                return "a" * 40
+            shown.append(args[0])
+            return branch if args[0].startswith("b" * 40) else main
+
+        with patch.object(gate.review_budget, "git", side_effect=git):
+            self.invoke("launch", "TM-9.1", "organisation-templates", expected=0)
+            self.assertTrue(shown[-1].startswith("b" * 40 + ":dev/projects/organisation-templates/"))
+        with patch.object(gate.review_budget, "git",
+                          side_effect=lambda c, *a: git(c, *a, project_ref=False)):
+            error = self.invoke("launch", "TM-9.1", "organisation-templates")["error"]
+            self.assertIn("on fetched origin/main", error)
+        self.seen = ["174=1", "176=2", "130=3"]
+        self.identity.role = "boards-hosts-manager"
+
     def test_stale_board_links_all_unread_even_across_pages(self):
         self.boards["b174"] = issue(174, 7000000174, 8000000174)
         self.boards["b130"] = issue(130, 8000000131, previous="earlier")
