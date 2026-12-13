@@ -52,13 +52,13 @@ class QualificationTests(unittest.TestCase):
                                        ("actor", "owner-disposition")))
         table += ("| M2 | m1-publication-and-ci4 | manager-one | pass |\n"
                   "| closure | m2-qualification-publication | manager-one | pass |\n")
-        self.write(self.release, "# Release\n\n**Status:** active\n\n" + table
+        self.write(self.release, "# Release\n\n**Release:** workspace-delivery\n\n**Status:** active\n\n**Owner:** manager-one\n\n**Release lead:** manager-one\n\n**Board:** 130\n\n**Package version:** 1.2.3\n\n" + table
                    + "\n<!-- qualification-receivers:start -->\n"
                    + "not yet generated\n<!-- qualification-receivers:end -->\n\n"
                    + "## Relationships\n\n" + HEADER
                    + "| has-lane | lane:continuing | delivery |\n")
         self.write(self.root / "releases/workspace-delivery/briefs/continuing.md",
-                   "# Lane\n\n**Status:** active\n\n## Relationships\n\n" + HEADER
+                   "# Lane\n\n**Lane:** continuing\n\n**Release:** workspace-delivery\n\n**Status:** active\n\n**State:** active\n\n**Go:** records\n\n**Orchestrator:** manager-one\n\n**Board:** 130\n\n## Relationships\n\n" + HEADER
                    + "| includes-project | project:first | included |\n")
         self.head = self.commit()
         self.git(self.repo, "push", "-q", "origin", "main")
