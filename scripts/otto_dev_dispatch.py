@@ -1,6 +1,6 @@
 """Local Otto development adapter for the existing three dispatcher sessions."""
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -326,6 +326,34 @@ def fresh_preparation(p, digest, task, rows):
 MAX_AUTHORS = 6
 
 
+def predecessor_binding(job, store, choice, grant, verify, args, cfg):
+    """Close out a handoff bound under a recorded predecessor controller or limit.
+
+    A handoff's journal binding covers the controller revision and the host
+    limit in force at launch. Activation therefore no longer needs every lane
+    idle: settle, park and retire also try each exact (revision, limit) pair
+    the custodian recorded in host.json "lineage". The binding must still match
+    exactly. New launches always bind to the live revision and limit.
+    """
+    row = next((r for r in inspect_handoffs(store) if r["operation"] == choice.grant), None)
+    if row is None or row["binding"] == job._digest(grant):
+        return job
+    current = cfg["revision"] + "-"
+    if not grant.policy.startswith(current):
+        return job
+    for prior in cfg.get("lineage", ()):
+        require(type(prior) is dict and set(prior) == {"revision", "limit"}
+                and type(prior["revision"]) is str and re.fullmatch("[0-9a-z]{1,64}", prior["revision"])
+                and type(prior["limit"]) is int and 1 <= prior["limit"] <= MAX_AUTHORS,
+                "invalid controller lineage")
+        old = replace(grant, policy=prior["revision"] + "-" + grant.policy[len(current):])
+        candidate = ReservedDispatch(store, choice, permit=old, verify=verify,
+                                     scratch=args.state_dir, limit=prior["limit"])
+        if row["binding"] == candidate._digest(old):
+            return candidate
+    return job
+
+
 def replacement_guard(cfg, p, go, reserve, digest=None):
     # Owner approval 13 Dec 18:20Z: up to 6 concurrent authors; the host file sets
     # the live limit. The journal still refuses a shared task, branch or path.
@@ -397,6 +425,8 @@ def execute(args, cfg, store, coord):
 
     job = ReservedDispatch(store, choice, permit=grant, verify=verify,
                            scratch=args.state_dir, limit=cfg["limit"])
+    if args.operation != "launch":
+        job = predecessor_binding(job, store, choice, grant, verify, args, cfg)
     if args.operation == "retire":
         return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "park":
