@@ -233,6 +233,23 @@ class EmptyRetirement(_LocalFixture):
         self.worker.assert_called_once()
         self.assertTrue(Path(row["path"]).is_dir())
 
+    def test_retire_under_successor_controller_with_recorded_lineage(self):
+        successor = dict(limit=6, revision="v2")
+        with self.assertRaisesRegex(ValueError, "different grant"):
+            dev.execute(self.args, successor, self.store, self.coord)
+        self.assertEqual(inspect_handoffs(self.store), (self.row,))
+        out = dev.execute(self.args, dict(successor, lineage=[dict(revision="v1", limit=2)]),
+                          self.store, self.coord)
+        self.assertEqual(out["retired"], self.row["operation"])
+        self.assertEqual(inspect_handoffs(self.store)[0]["phase"], "closed")
+        self.worker.assert_called_once()
+
+    def test_lineage_never_matches_a_different_limit(self):
+        with self.assertRaisesRegex(ValueError, "different grant"):
+            dev.execute(self.args, dict(limit=6, revision="v2", lineage=[dict(revision="v1", limit=3)]),
+                        self.store, self.coord)
+        self.assertEqual(inspect_handoffs(self.store), (self.row,))
+
     def test_uncertain_stop_or_wrong_receipts_preserve_charge(self):
         for ident, old, new in ((3, self.launch_digest, "someone-else"), (3, "STATUS", "ACK"),
                                 (4, "RELEASE", "STATUS"), (4, self.posts[3]["html_url"], "different"),
@@ -523,6 +540,92 @@ class TM2FreshPreparation(unittest.TestCase):
                 with self.subTest(packet=packet, digest=digest, rows=rows):
                     self.assertFalse(dev.fresh_preparation(packet, digest, self.TASK, rows))
         self.assertFalse(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
+
+
+class TD5aReleased(unittest.TestCase):
+    PATHS = [
+        "tests/fixtures/task_dispatch/td-5a/case.json",
+        "tests/test_dispatch_dev_adoption.py",
+        "dev/delivery.py",
+        "dev/otto.toml",
+        "dev/projects/task-dispatch-and-flow/evidence/td-5a.md",
+        "dev/transitions/dispatch/manifest.toml",
+        "dev/transitions/task-accept.toml",
+        "dev/transitions/task-claim.toml",
+        "dev/transitions/task-release.toml",
+    ]
+
+    def test_released_td5a_packet_passes_board_scope(self):
+        dev.board_scope(dict(project="task-dispatch-and-flow", row="TD-5a", route="N", paths=self.PATHS))
+
+    def test_other_rows_may_write_former_td5a_paths(self):
+        dev.board_scope(dict(project="agent-hosts-and-boards", row="HB-2e", route="N",
+                             paths=["dev/transitions/task-claim.toml"]))
+
+    def test_remaining_board_rules_hold(self):
+        with self.assertRaisesRegex(ValueError, "separate owner decision"):
+            dev.board_scope(dict(project="declared-transitions", row="DT-6", route="N", paths=["x"]))
+        with self.assertRaisesRegex(ValueError, "fresh approved private trial"):
+            dev.board_scope(dict(project="declared-transitions", row="dt-5", route="N", paths=["x"]))
+
+    def test_td5a_guarded_under_replacement(self):
+        go = dict(id=1, created_at="2026-12-13T20:00:00+00:00")
+        reserve = dict(id=2, created_at="2026-12-13T20:01:00+00:00")
+        cfg = dict(limit=6, grants_after="2026-12-13T02:02:11Z")
+        dev.replacement_guard(cfg, dict(project="task-dispatch-and-flow", row="TD-5a", route="N",
+                                        paths=self.PATHS), go, reserve)
+
+
+class PredecessorBinding(unittest.TestCase):
+    OLD, NEW = "1" * 40, "2" * 40
+
+    class Job:
+        def __init__(self, store, choice, *, permit, verify, scratch, limit):
+            self.permit, self.limit = permit, limit
+
+        def _digest(self, grant):
+            return f"{grant.policy}|{self.limit}"
+
+    def bind(self, row_binding, lineage, op="go-1", policy=None):
+        grant = Namespace(policy=policy or self.NEW + "-abc")
+        cfg = dict(revision=self.NEW, limit=6, lineage=lineage)
+        args = Namespace(state_dir="/s")
+        choice = Namespace(grant="go-1")
+        rows = [dict(operation=op, binding=row_binding)]
+        with patch.object(dev, "ReservedDispatch", self.Job), \
+                patch.object(dev, "inspect_handoffs", return_value=rows), \
+                patch.object(dev, "replace", lambda g, policy: Namespace(policy=policy)):
+            job = self.Job(None, choice, permit=grant, verify=None, scratch="/s", limit=6)
+            return dev.predecessor_binding(job, None, choice, grant, None, args, cfg)
+
+    def test_live_binding_is_kept(self):
+        job = self.bind(self.NEW + "-abc|6", [dict(revision=self.OLD, limit=3)])
+        self.assertEqual((job.permit.policy, job.limit), (self.NEW + "-abc", 6))
+
+    def test_recorded_predecessor_revision_and_limit_match_exactly(self):
+        job = self.bind(self.OLD + "-abc|3", [dict(revision=self.NEW, limit=3), dict(revision=self.OLD, limit=3)])
+        self.assertEqual((job.permit.policy, job.limit), (self.OLD + "-abc", 3))
+
+    def test_same_revision_older_limit(self):
+        job = self.bind(self.NEW + "-abc|3", [dict(revision=self.NEW, limit=3)])
+        self.assertEqual(job.limit, 3)
+
+    def test_unrecorded_binding_stays_refusable(self):
+        job = self.bind("f" * 40 + "-abc|6", [dict(revision=self.OLD, limit=3)])
+        self.assertEqual((job.permit.policy, job.limit), (self.NEW + "-abc", 6))
+        job = self.bind(self.OLD + "-abc|3", [])
+        self.assertEqual(job.permit.policy, self.NEW + "-abc")
+
+    def test_no_journal_row_or_pinned_policy_is_untouched(self):
+        self.assertEqual(self.bind(self.OLD + "-abc|3", [dict(revision=self.OLD, limit=3)], op="go-2").limit, 6)
+        pinned = self.bind(self.OLD + "-abc|3", [dict(revision=self.OLD, limit=3)], policy="f" * 40 + "-abc")
+        self.assertEqual(pinned.permit.policy, "f" * 40 + "-abc")
+
+    def test_malformed_lineage_refused(self):
+        for bad in ([dict(revision="Not-a-rev!", limit=3)], [dict(revision=self.OLD, limit=7)],
+                    [dict(revision=self.OLD, limit=3, extra=1)], ["x"]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.bind(self.OLD + "-abc|3", bad)
 
 
 class HostLimit(unittest.TestCase):

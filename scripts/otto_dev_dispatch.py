@@ -1,6 +1,6 @@
 """Local Otto development adapter for the existing three dispatcher sessions."""
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -249,23 +249,13 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
     return dict(retired=choice.grant, task=choice.task, release=release["html_url"])
 
 
-# Temporary restriction only for a separately authorized replacement host.
-# TD-5a remains charged. Its writes are excluded, including case aliases.
-_HELD_PATHS = (
-    'tests/fixtures/task_dispatch/td-5a',
-    'tests/test_dispatch_dev_adoption.py',
-    'dev/delivery.py',
-    'dev/otto.toml',
-    'dev/projects/task-dispatch-and-flow/evidence/td-5a.md',
-    'dev/transitions/dispatch/manifest.toml',
-    'dev/transitions/task-accept.toml',
-    'dev/transitions/task-claim.toml',
-    'dev/transitions/task-release.toml',
-)
+# Lead ruling #174 (11:22Z, 13 Dec) released TD-5a's retained charge and the
+# journal holds no TD-5a row, so its row and paths are no longer held here.
+# The journal still refuses a shared task, branch or overlapping path.
 
 
 def shapes_edit(p):
-    # #176/7664966478 orders this single file before the still-held TD-5a.
+    # #176/7664966478 ordered this single file before TD-5a (DS-12 is merged).
     return (p["project"], p["row"], p["route"], p["paths"]) == (
         "declared-workspace-shapes", "DS-12", "N", ["dev/otto.toml"])
 
@@ -293,19 +283,10 @@ def check_shapes_delta(root, base, head):
 
 
 def board_scope(p):
-    require(p["row"].casefold() != "td-5a", "original attempt still held")
     if p["row"].casefold() == "dt-5" or "trial" in p:
         require(p["row"] == "DT-5" and p.get("trial") == trial.TRIAL,
                 "only the fresh approved private trial")
     require(p["row"] != "DT-6", "consumer live post needs a separate owner decision")
-    if shapes_edit(p):
-        return
-    for f in p["paths"]:
-        path = Path(f.casefold())
-        for held in _HELD_PATHS:
-            protected = Path(held.casefold())
-            require(path != protected and protected not in path.parents and path not in protected.parents,
-                    "overlap with held scope")
 
 
 # Local owner decision #134/7664728731: this TM-2 preparation executes on S.
@@ -343,6 +324,34 @@ def fresh_preparation(p, digest, task, rows):
 
 
 MAX_AUTHORS = 6
+
+
+def predecessor_binding(job, store, choice, grant, verify, args, cfg):
+    """Close out a handoff bound under a recorded predecessor controller or limit.
+
+    A handoff's journal binding covers the controller revision and the host
+    limit in force at launch. Activation therefore no longer needs every lane
+    idle: settle, park and retire also try each exact (revision, limit) pair
+    the custodian recorded in host.json "lineage". The binding must still match
+    exactly. New launches always bind to the live revision and limit.
+    """
+    row = next((r for r in inspect_handoffs(store) if r["operation"] == choice.grant), None)
+    if row is None or row["binding"] == job._digest(grant):
+        return job
+    current = cfg["revision"] + "-"
+    if not grant.policy.startswith(current):
+        return job
+    for prior in cfg.get("lineage", ()):
+        require(type(prior) is dict and set(prior) == {"revision", "limit"}
+                and type(prior["revision"]) is str and re.fullmatch("[0-9a-z]{1,64}", prior["revision"])
+                and type(prior["limit"]) is int and 1 <= prior["limit"] <= MAX_AUTHORS,
+                "invalid controller lineage")
+        old = replace(grant, policy=prior["revision"] + "-" + grant.policy[len(current):])
+        candidate = ReservedDispatch(store, choice, permit=old, verify=verify,
+                                     scratch=args.state_dir, limit=prior["limit"])
+        if row["binding"] == candidate._digest(old):
+            return candidate
+    return job
 
 
 def replacement_guard(cfg, p, go, reserve, digest=None):
@@ -416,6 +425,8 @@ def execute(args, cfg, store, coord):
 
     job = ReservedDispatch(store, choice, permit=grant, verify=verify,
                            scratch=args.state_dir, limit=cfg["limit"])
+    if args.operation != "launch":
+        job = predecessor_binding(job, store, choice, grant, verify, args, cfg)
     if args.operation == "retire":
         return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "park":
