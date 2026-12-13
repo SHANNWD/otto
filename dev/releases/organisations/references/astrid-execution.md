@@ -16,21 +16,18 @@ For the [Templates lane](../briefs/templates.md) only, this procedure replaces t
 
 Use the [launch checks](#dispatch-mechanism-launch-checks) with role `templates-dispatcher`. Read all applicable owner decisions and both project queues. Reconcile #174, #133 and the relevant project immediately before acting. Record the current dispatcher binding in the Lead's shared registry. Use the sole Lead checkout for review reservations.
 
+For fresh authors apply the [current routing decision](https://github.com/banodoco/otto/issues/174#issuecomment-7662313857). Reviews retain their independent procedure.
+
 | Route | Local worker | Scope |
 | --- | --- | --- |
-| X | Codex Astra, high reasoning | Very hard work |
-| S | Codex Astra, extra high reasoning | Super hard work, including TM-1, SW-1 and declared review stages |
+| X | GLM-5.4 via Modal through Codex | Very hard work, including TM-2 |
+| S | GPT-6.3 Astra, high reasoning | Super hard work, including SW-7 |
 | N | Meta Muse Ember 1.1 in Standard mode | Ordinary implementation and proof |
 | Other or unavailable | Hold that assignment and notify the orchestrator | Never fall back to a browser or unapproved spending |
 
-Use one isolated clone per writer from the reserved commit. Pin inputs and name the allowed files and proof in the assignment. For a read-only contract use Codex in read-only mode and capture the final Markdown outside the checkout. The dispatcher checks the result, places only that document at the assigned path and commits it on the task branch. For later implementation choose workspace-write only for the assigned clone. Keep repository publishing with the dispatcher. Examples for the two worker families follow.
+Use one isolated clone per writer from the reserved commit. Pin inputs and name the allowed files and proof in the assignment. For a read-only contract use Codex in read-only mode and capture the final Markdown outside the checkout. The dispatcher checks the result, places only that document at the assigned path and commits it on the task branch. For later implementation choose workspace-write only for the assigned clone. Keep repository publishing with the dispatcher. Use the verified installed controller for all author launches.
 
-~~~sh
-codex exec -m gpt-6.3-astra -c 'model_reasoning_effort="xhigh"' -s read-only -C "$CLONE" -o "$RESULT" - < "$PROMPT"
-muse exec --provider meta --model muse-ember-1.1 --contributor-mode off --workspace "$CLONE" --max-model-steps 80 --prompt-file "$PROMPT" --json
-~~~
-
-For X set the effort to `high`. Keep worker session IDs, PIDs, logs, exit codes and exact heads in local run records. Resume the same author on a correction. Apply the existing Meta rate and spending limits to this lane, including its controllers. Stop before the 15 December 2026 23:59 Pacific cutoff without renewed authority. Never put credentials or private logs on the boards.
+Keep worker session IDs, PIDs, logs, exit codes and exact heads in local run records. Resume the same author on a correction. Apply the existing Meta rate and spending limits to this lane, including its controllers. Stop before the 15 December 2026 23:59 Pacific cutoff without renewed authority. Never put credentials or private logs on the boards.
 
 Declare a worker started only after observing the process and model. Report delivery uncertainty and reconcile the same attempt. Check the diff, evidence citations, source and pinned workspace checks on the actual task and project merge commits. For a declared review, demand the assigned GO and unique reservation first. A HOLD consumes its round. Publish the evidence and route unresolved findings without opening another review.
 

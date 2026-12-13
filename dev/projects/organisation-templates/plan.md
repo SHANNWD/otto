@@ -13,7 +13,7 @@
 
 **Estimate:** not given. Size it at TM-1.
 
-**Waiting on:** The TM-1 contract stage is complete. TM-2 waits for D1 and declared workspace shapes R. TM-4 and TM-5 can overlap after TM-3. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
+**Waiting on:** The TM-1 contract stage is complete. TM-2 can prepare after DS-8 and resolved declared workspace shapes R. Integration requires D1. TM-4 and TM-5 can overlap after TM-3. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
 
 ## Outcome and scope
 
@@ -84,7 +84,7 @@ TM-5 uses the selected inventory for the role list and for the direct children o
 
 1. **TM-1** records the template model, empty base, inheritance and upgrade contract. Settle the Foundation wording and scope through the [lane’s coordination procedure](../../releases/organisations/briefs/templates.md#cut-line-and-coordination).
 2. **RS1** reviews it.
-3. **TM-2** starts after RS1, D1 and declared workspace shapes R. **TM-3** also requires DS-2 on main. **TM-4** and **TM-5** can proceed together after TM-3.
+3. **TM-2** can prepare before D1 after RS1 and its repairs, DS-8 and declared workspace shapes R including all repairs. **TM-3** also requires DS-2 on main. **TM-4** and **TM-5** can proceed together after TM-3.
 4. **TM-7** builds the marketing template and stages adoption on the candidate after TM-4, TM-5 and DS-9.
 5. **R** reviews the candidate. T1 requires both projects’ final verdicts, qualification and the owner’s publication decision.
 6. After T1, the Marketing owner controls adoption. **TM-8** rehearses a fresh marketing workspace and an upgrade.
