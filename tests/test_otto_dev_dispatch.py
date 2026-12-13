@@ -690,3 +690,62 @@ class CheckpointSource(unittest.TestCase):
         self.assertEqual(script, dev.HERE / "scripts" / "lane_checkpoint.py")
         self.assertTrue(script.is_file())
         self.assertEqual(kw["cwd"], Path("/coord"))
+
+
+class TemplatesSettleOnProjectTick(unittest.TestCase):
+    TM = dict(project="organisation-templates", row="TM-2")
+
+    def closed(self, open_tasks, progress_closed, p=None):
+        card = Namespace(progress_closed=progress_closed)
+        with patch.object(dev, "observe", return_value={"open_tasks": open_tasks}), \
+             patch("scripts.otto_dev_eligibility._cards", return_value={"TM-2": card}):
+            return dev.task_closed(Path("/coord"), "templates-dispatcher", "t/TM-2", p or self.TM)
+
+    def test_project_branch_tick_settles_a_templates_card(self):
+        self.assertTrue(self.closed(["t/TM-2"], True))
+        self.assertFalse(self.closed(["t/TM-2"], False))
+        self.assertTrue(self.closed([], False))
+
+    def test_other_projects_still_need_main(self):
+        p = dict(project="task-dispatch-and-flow", row="TM-2")
+        self.assertFalse(self.closed(["t/TM-2"], True, p))
+        self.assertTrue(self.closed([], True, p))
+
+
+class TemplatesLandedOnBranch(unittest.TestCase):
+    P = dict(project="organisation-templates", row="TM-2", branch="project/organisation-templates")
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        git(self.root, "init", "-q")
+        base = commit(self.root, "a", "base")
+        self.stale = commit(self.root, "b", "first attempt")
+        git(self.root, "checkout", "-q", base)
+        (self.root / "c").write_text("work")
+        git(self.root, "add", "c")
+        git(self.root, "commit", "-qm", "Record author work for task:organisation-templates/TM-2")
+        self.landed = git(self.root, "rev-parse", "HEAD")
+        self.other = commit(self.root, "d", "other")
+        git(self.root, "update-ref", "refs/remotes/origin/project/organisation-templates", self.other)
+        self.tick = self.enterContext(patch("scripts.otto_dev_eligibility._cards",
+                                            return_value={"TM-2": Namespace(progress_closed=True)}))
+
+    def check(self, head, body, p=None):
+        dev.landed_on_branch(self.root, p or self.P, head, body)
+
+    def test_head_on_branch_needs_nothing_else(self):
+        self.check(self.landed, "")
+
+    def test_rerecorded_work_named_in_release(self):
+        self.check(self.stale, f"Head {self.stale}\nLanded {self.landed}")
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(ValueError, "not on the project branch"):
+            self.check(self.stale, f"Head {self.stale}")
+        with self.assertRaisesRegex(ValueError, "not this card's author work"):
+            self.check(self.stale, f"Landed {self.other}")
+        with self.assertRaises(dev.WorkspaceError):
+            self.check(self.stale, f"Landed {self.landed}", dict(self.P, project="task-dispatch-and-flow"))
+        self.tick.return_value = {"TM-2": Namespace(progress_closed=False)}
+        with self.assertRaisesRegex(ValueError, "not ticked"):
+            self.check(self.stale, f"Landed {self.landed}")
