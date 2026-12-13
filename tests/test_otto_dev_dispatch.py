@@ -781,3 +781,52 @@ class Reprove(unittest.TestCase):
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
                 self.run_with(dict(self.row, **change))
         self.job.reconcile.assert_not_called()
+
+
+class Supersede(unittest.TestCase):
+    HEAD = "d" * 40
+    P = dict(project="task-dispatch-and-flow", row="TD-5a")
+
+    def setUp(self):
+        self.row = dict(phase="testing", head=self.HEAD, integration=None, launch="agent-pid-999999")
+        stop = {"html_url": "u/stop", "body": "h\n\nStopped red attempt " + self.HEAD +
+                " preserved on project/task-dispatch-and-flow. Repair continues under a new GO."
+                "\nSigned: x"}
+        release = {"html_url": "u/rel", "body": "h\n\nReleased red attempt " + self.HEAD +
+                   " after u/stop\nSigned: x"}
+        self.refs = {"main": "m" * 40, "project/task-dispatch-and-flow": self.HEAD}
+        for name, value in (("release_pair", (stop, release)), ("guard", None),
+                            ("observe", {"open_tasks": ["t/TD-5a"], "main": "m" * 40,
+                                         "tips": {"177": "u/rel"}})):
+            self.enterContext(patch.object(dev, name, return_value=value))
+        self.enterContext(patch.object(dev, "remote_refs", side_effect=lambda *a: self.refs))
+        self.enterContext(patch.object(dev, "_git", return_value=self.HEAD))
+        self.kill = self.enterContext(patch.object(dev.os, "kill", side_effect=ProcessLookupError))
+
+        def reconcile(agent, *, observe_stopped, confirm_release):
+            self.evidence = observe_stopped(dict(self.row)), confirm_release(None, dict(self.row))
+        self.job = Namespace(choice=Namespace(task="t/TD-5a", grant="go-1"), path=Path("/w"),
+                             permit=Namespace(task_branch="task/task-dispatch-and-flow/TD-5a"),
+                             reconcile=reconcile)
+
+    def run_it(self):
+        return dev.supersede(self.job, "agent", Namespace(role="transitions-dispatch-manager"),
+                             Path("/c"), 177, {}, "d", self.P)
+
+    def test_closes_a_preserved_red_attempt(self):
+        self.assertEqual(self.run_it()["head_preserved_on"], "project/task-dispatch-and-flow")
+        self.assertEqual(self.evidence, ("u/stop", "u/rel"))
+
+    def test_refusals(self):
+        for change, reason in ((dict(phase="active"), "red proof"), (dict(head=None), "red proof"),
+                               (dict(launch="x-pid-1"), "unknown worker")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                self.row = dict(self.row, **change)
+                self.run_it()
+            self.setUp()
+        self.refs["project/task-dispatch-and-flow"] = "e" * 40
+        with self.assertRaisesRegex(ValueError, "not preserved"):
+            self.run_it()
+        self.kill.side_effect = None
+        with self.assertRaisesRegex(ValueError, "PID present"):
+            self.run_it()

@@ -163,6 +163,44 @@ def landed_on_branch(coord, p, head, body):
     require(card is not None and card.progress_closed, "card not ticked on the project branch")
 
 
+def supersede(job, agent, args, coord, board, reserve, digest, p):
+    """Close an exited author's red attempt whose exact head is preserved on the
+    project branch, so a repair attempt can start from it under a new GO
+    (#177/7682854624). The task stays open; nothing is accepted or merged."""
+    stop, release = release_pair(job, args, board, reserve, digest)
+    preserved = "project/" + p["project"]
+
+    def stopped(row):
+        require(row["phase"] == "testing" and row["head"] and not row["integration"],
+                "only a red proof with a recorded head is superseded")
+        match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
+        require(match, "unknown worker identity")
+        confirm_statement(stop, f"Stopped red attempt {row['head']} preserved on {preserved}. "
+                                "Repair continues under a new GO.")
+        try:
+            os.kill(int(match[1]), 0)
+        except ProcessLookupError:
+            return stop["html_url"]
+        raise ValueError("worker PID present, retain custody")
+
+    def cleared(_, row):
+        confirm_statement(release, f"Released red attempt {row['head']} after {stop['html_url']}")
+        status = observe(coord, args.role)
+        require(job.choice.task in status["open_tasks"] and
+                status["tips"][str(board)] == release["html_url"], "reconcile current project")
+        refs = remote_refs(coord, preserved, job.permit.task_branch)
+        require(refs.get("main") == status["main"] and refs.get(preserved) == row["head"]
+                and job.permit.task_branch not in refs, "head not preserved on the project branch")
+        require(_git(job.path, "rev-parse", "refs/heads/" + job.permit.task_branch) == row["head"],
+                "retained head changed")
+        guard(args)
+        return release["html_url"]
+
+    job.reconcile(agent, observe_stopped=stopped, confirm_release=cleared)
+    return dict(superseded=job.choice.grant, task=job.choice.task, head_preserved_on=preserved,
+                release=release["html_url"])
+
+
 def reprove(job, agent, args, store, choice):
     """Retry the identical proof of an exited author whose adapter proof failed
     (#134/7682542653). Same head, reply, paths and proof command; no new author."""
@@ -505,6 +543,8 @@ def execute(args, cfg, store, coord):
         return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "park":
         return park_preparation(job, agent, args, coord, board, authority(), digest, p)
+    if args.operation == "supersede":
+        return supersede(job, agent, args, coord, board, authority(), digest, p)
     if args.operation == "reprove":
         authority()
         return reprove(job, agent, args, store, choice)
@@ -596,7 +636,7 @@ def shared_capacity(limit, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park", "reprove"))
+    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park", "reprove", "supersede"))
     parser.add_argument("--role", required=True, choices=LANES)
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--session")
