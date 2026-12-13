@@ -10,6 +10,8 @@ TD = "task-dispatch-and-flow"
 DS = "declared-workspace-shapes"
 TM = "organisation-templates"
 SW = "software-development-template"
+SW_OPT = "SW-7 permits isolated preparation before D1."
+TM_OPT = "TM-2 permits isolated preparation before D1 after Shapes R closes."
 OPEN = "[ ]"
 DONE = "[x] [MERGED](proof.md)"
 HOLD = "[x] [HOLD 1/1](review.md) rounds used: 1 of 1"
@@ -24,10 +26,10 @@ class EligibilityTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
-    def pack(self, project, *rows):
+    def pack(self, project, *rows, note=""):
         directory = self.root / "dev" / "projects" / project
         directory.mkdir(parents=True, exist_ok=True)
-        text = HEADER + "".join(
+        text = note + "\n" + HEADER + "".join(
             f"| {row} Task | {route} | {deps} | scope | checks | {progress} |\n"
             for row, route, deps, progress in rows)
         (directory / "tasks.md").write_text(text, encoding="utf-8")
@@ -71,15 +73,83 @@ class EligibilityTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(TD, "TD-4", "N")
 
-    def test_templates_contract_only_even_after_review(self):
-        for project, contract, next_row in ((TM, "TM-1", "TM-2"), (SW, "SW-1", "SW-7")):
+    def test_templates_contract_only_without_opt_in(self):
+        for project, contract, next_row, route in ((TM, "TM-1", "TM-2", "X"), (SW, "SW-1", "SW-7", "S")):
             self.pack(project, (contract, "S", "—", OPEN))
             self.assertIsNone(self.check(project, contract, "S"))
             self.pack(project, (contract, "S", "—", DONE), ("RS1", "S", contract, HOLD),
-                      ("RS1.1", "N", "RS1", OPEN), (next_row, "X", "RS1", OPEN))
+                      ("RS1.1", "N", "RS1", OPEN), (next_row, route, "RS1", OPEN))
             self.assertIsNone(self.check(project, "RS1.1", "N"))
             with self.assertRaisesRegex(ValueError, "D1"):
-                self.check(project, next_row, "X")
+                self.check(project, next_row, route)
+
+    def templates(self, sw=SW_OPT, tm=TM_OPT):
+        self.pack(SW, ("SW-1", "S", "—", DONE), ("RS1", "S", "SW-1", HOLD.replace("HOLD", "ACCEPT")),
+                  ("SW-7", "S", "RS1", OPEN), ("SW-2", "X", "RS1", OPEN), note=sw)
+        self.pack(TM, ("TM-1", "S", "—", DONE), ("RS1", "S", "TM-1", HOLD),
+                  ("RS1.1", "S", "RS1", DONE), ("RS1.2", "S", "RS1", DONE),
+                  ("TM-2", "X", "RS1", OPEN), ("TM-3", "X", "RS1", OPEN), note=tm)
+
+    def shapes(self, ds8=DONE, verdict=HOLD, missing=None, reopened=None):
+        findings = [(key, "X", "R", OPEN if key == reopened else DONE)
+                    for key in ("R1.1", "R1.2", "R1.3", "R1.4") if key != missing]
+        self.pack(DS, ("DS-8", "N", "—", ds8), ("R", "S", "DS-8", verdict), *findings)
+
+    def test_sw7_needs_no_shapes_and_tm2_waits_for_shapes(self):
+        self.templates()
+        self.assertIsNone(self.check(SW, "SW-7", "S"))
+        with self.assertRaisesRegex(ValueError, "missing development task pack"):
+            self.check(TM, "TM-2", "X")
+        for change in (dict(ds8=OPEN), dict(verdict=DONE), dict(verdict=OPEN)):
+            self.shapes(**change)
+            with self.assertRaises(ValueError):
+                self.check(TM, "TM-2", "X")
+        for key in ("R1.1", "R1.2", "R1.3", "R1.4"):
+            for change in (dict(missing=key), dict(reopened=key)):
+                self.shapes(**change)
+                with self.subTest(**change), self.assertRaisesRegex(ValueError, key):
+                    self.check(TM, "TM-2", "X")
+        self.shapes(verdict=HOLD.replace(" 1/1", ""))
+        self.assertIsNone(self.check(TM, "TM-2", "X"))
+        for project, task in ((SW, "SW-2"), (TM, "TM-3")):
+            with self.assertRaisesRegex(ValueError, "D1"):
+                self.check(project, task, "X")
+
+    def test_preparation_rechecks_contracts_verdicts_and_all_repairs(self):
+        self.shapes()
+        for project, dep in ((TM, "TM-1"), (TM, "RS1"), (TM, "RS1.1"), (TM, "RS1.2"),
+                             (SW, "SW-1"), (SW, "RS1")):
+            self.templates()
+            path = self.root / "dev" / "projects" / project / "tasks.md"
+            lines = path.read_text().splitlines(keepends=True)
+            line = next(s for s in lines if s.startswith("| " + dep + " "))
+            for change in (line.replace("[x]", OPEN), ""):
+                path.write_text("".join(lines).replace(line, change))
+                with self.subTest(project=project, dep=dep), self.assertRaises(ValueError):
+                    self.check(SW, "SW-7", "S")
+                if project == TM:
+                    with self.assertRaises(ValueError):
+                        self.check(TM, "TM-2", "X")
+        self.templates()
+        self.pack(SW, ("SW-1", "S", "—", DONE), ("RS1", "S", "SW-1", HOLD),
+                  ("RS1.1", "S", "RS1", OPEN), ("SW-7", "S", "RS1", OPEN), note=SW_OPT)
+        with self.assertRaisesRegex(ValueError, "RS1.1"):
+            self.check(SW, "SW-7", "S")
+
+    def test_opt_in_is_exact_live_unique_and_local_to_the_project(self):
+        for note in ("", "Retired: {}", "<!--\n{}\n-->", "~~~\n{}\n~~~", "{0}\n{0}"):
+            self.templates(note.format(SW_OPT), note.format(TM_OPT))
+            for project, row, route in ((SW, "SW-7", "S"), (TM, "TM-2", "X")):
+                with self.assertRaisesRegex(ValueError, "pre-D1"):
+                    self.check(project, row, route)
+
+    def test_preparation_does_not_follow_a_changed_route(self):
+        self.templates()
+        for project, row, route in ((SW, "SW-7", "S"), (TM, "TM-2", "X")):
+            path = self.root / "dev" / "projects" / project / "tasks.md"
+            path.write_text(path.read_text().replace(f"{row} Task | {route}", f"{row} Task | N"))
+            with self.assertRaisesRegex(ValueError, "unexpected preparation route"):
+                self.check(project, row, "N")
 
     def test_owner_rows_never_authorized_as_ordinary(self):
         for project, rows in ((DS, ("DS-9", "DS-10", "DS-11")), (TD, ("TD-5b",)),

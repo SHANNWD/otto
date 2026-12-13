@@ -37,9 +37,27 @@ cursor. If GitHub is unavailable, journal still reads local evidence.
 
 Fetch and reconcile the clean coordinator main and project refs. Check the
 owner decisions, declared dependencies, exact allowed files, actual route and
-remaining capacity. Existing R.4 and R1.3 remain ineligible. Templates implementation
-requires a release policy update after D1 and cross-project proofs. No ordinary
+remaining capacity. Existing R.4 and R1.3 remain ineligible. No ordinary
 GO may be used for a reviewer. Keep the existing shared review ledger and limits.
+
+For [Templates](https://github.com/banodoco/otto/issues/174#issuecomment-7662586765)
+only SW-7 and TM-2 have early preparation grants available. Check the current
+lane brief and task tables on main before proposing either. The controller reads
+each explicit early preparation sentence as a release-specific opt-in. Changing
+or removing it stops that grant. Refresh the project branch first if either
+required task table differs from main.
+
+- SW-7 (S) uses both contracts, their reviews and closed repairs. Reserve
+  specific guidance Markdown files, the delivery lane and release templates or
+  the dedicated guidance test. Leave live callers and bootstraps intact.
+- TM-2 (X) also needs DS-8 and resolution of Shapes R including R1.3. Keep
+  changes to the catalogue, CLI, selection reader and dedicated catalogue test.
+  The starter is outside the early scope.
+
+These checks do not replace a live binding, GO or exclusive reservation. Keep
+both cards open. D1 alone never widens the file limits. To finish either card
+after D1, verify the release evidence and joins, update the installed policy,
+refresh the same author's assignment and repeat the full installed proof.
 
 Prepare one trusted private JSON packet with exactly these fields. Replace all
 example values with the approved task, current branch and full immutable SHA.

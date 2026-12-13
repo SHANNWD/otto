@@ -8,6 +8,7 @@ import re
 
 from otto.dispatch_project import project_cards
 from otto.dispatch_types import Card
+from otto.records import _live_lines
 from scripts.lane_checkpoint import LANES
 
 
@@ -20,11 +21,38 @@ _OWNER = {
     "software-development-template": {"SW-9", "SW-11"},
 }
 _INCUMBENTS = {("task-dispatch-and-flow", "R.4"), ("declared-workspace-shapes", "R1.3")}
-_CONTRACTS = {"organisation-templates": "TM-1", "software-development-template": "SW-1"}
+_TM = "organisation-templates"
+_SW = "software-development-template"
+_SHAPES = "declared-workspace-shapes"
+_CONTRACTS = {_TM: "TM-1", _SW: "SW-1"}
+_PREPARATION = {
+    (_SW, "SW-7"): ("S", "SW-7 permits isolated preparation before D1.", _TM),
+    (_TM, "TM-2"): ("X", "TM-2 permits isolated preparation before D1 after Shapes R closes.", _SHAPES),
+}
 _FINDINGS = {"R": r"R[0-9]*\.[0-9]+", "RS1": r"RS1\.[0-9]+"}
 
 
-def _cards(coord, project):
+def preparation_packs(project, row):
+    """The author base must contain the same task packs as current main."""
+    rule = _PREPARATION.get((project, row))
+    return (project, rule[2]) if rule else ()
+
+
+def check_preparation_paths(project, row, paths):
+    """Narrow exact ordinary packet paths. No bootstrap, starter or caller changes."""
+    if (project, row) == (_SW, "SW-7"):
+        allowed = {"templates/delivery/lane.md", "templates/delivery/release.md",
+                   "tests/test_sw7_guidance.py"}
+        if any(path not in allowed and not (path.startswith("guidance/") and path.endswith(".md"))
+               for path in paths):
+            raise ValueError("outside SW-7 preparation scope")
+    if (project, row) == (_TM, "TM-2"):
+        allowed = {"otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py"}
+        if not set(paths) <= allowed:
+            raise ValueError("outside TM-2 preparation scope")
+
+
+def _cards(coord, project, *, opt_in=None):
     path = coord / "dev" / "projects" / project / "tasks.md"
     try:
         if path.resolve(strict=True) != coord.resolve() / path.relative_to(coord):
@@ -32,6 +60,11 @@ def _cards(coord, project):
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ValueError("missing development task pack") from exc
+
+    if opt_in:
+        live = re.sub(r"<!--.*?(?:-->|$)", "", "\n".join(_live_lines(text)), flags=re.S)
+        if live.splitlines().count(opt_in) != 1:
+            raise ValueError("missing or ambiguous pre-D1 preparation decision")
 
     def describe(task, row, order):
         return Card(task, f"tasks.md:{row.line}", "", "", None, None,
@@ -41,6 +74,28 @@ def _cards(coord, project):
     # Prose and cross-project dependencies require a separate ruling.
     return {c.task.split("/")[1]: c for c in
             project_cards("project:" + project, text, bind=describe)}
+
+
+def _require_closed(cards, dep, row):
+    if dep not in cards or not cards[dep].progress_closed:
+        raise ValueError(f"unmet dependency {dep}")
+    if dep not in _FINDINGS:
+        return
+    # A checked HOLD consumes a round. Repairs can proceed independently,
+    # but adoption must wait for the corresponding findings to close.
+    progress = cards[dep].fields["progress"]
+    verdict = re.match(r"^\[x\] \[(ACCEPT|HOLD)(?: 1/1)?\]\(", progress)
+    if not verdict:
+        raise ValueError(f"unresolved verdict for {dep}")
+    pattern = _FINDINGS[dep]
+    if re.fullmatch(pattern, row):
+        return
+    findings = [k for k in cards if re.fullmatch(pattern, k)]
+    if verdict[1] == "HOLD" and not findings:
+        raise ValueError(f"unresolved {dep} HOLD")
+    for finding in findings:
+        if not cards[finding].progress_closed:
+            raise ValueError(f"unresolved {dep} finding {finding}")
 
 
 def eligible(coord: Path, role: str, project: str, row: str, route: str, *,
@@ -61,35 +116,30 @@ def eligible(coord: Path, role: str, project: str, row: str, route: str, *,
         raise ValueError("owner trial approval applies only to isolated DT-5 preparation")
     if row in _OWNER.get(project, ()) and not trial_approved:
         raise ValueError("requires separate owner authority")
-    cards = _cards(coord, project)
+    rule = _PREPARATION.get((project, row))
+    cards = _cards(coord, project, opt_in=rule[1] if rule else None)
     card = cards.get(row)
     if not card or card.progress_closed:
         raise ValueError("expected an open task")
     if route not in ("N", "S", "X") or card.fields["route"].partition(":")[0] != route:
         raise ValueError("route differs from task")
-    if project in _CONTRACTS and row != _CONTRACTS[project] and not re.fullmatch(_FINDINGS["RS1"], row):
-        # The release brief opens contract preparation only. A task checkbox
-        # cannot establish D1 publication or the subsequent cross-project joins.
+    if rule:
+        expected_route, _, other = rule
+        if route != expected_route:
+            raise ValueError("unexpected preparation route")
+        packs = {project: cards, other: _cards(coord, other)}
+        for dep in ("TM-1", "RS1", "RS1.1", "RS1.2"):
+            _require_closed(packs[_TM], dep, row)
+        if project == _SW:
+            for dep in ("SW-1", "RS1"):
+                _require_closed(cards, dep, row)
+        else:
+            for dep in ("DS-8", "R", "R1.1", "R1.2", "R1.3", "R1.4"):
+                _require_closed(packs[_SHAPES], dep, row)
+    elif project in _CONTRACTS and row != _CONTRACTS[project] and not re.fullmatch(_FINDINGS["RS1"], row):
+        # The two preparation exceptions do not open any other release joins.
         raise ValueError("template implementation requires D1 and verified release joins")
 
     for ref in card.dependencies:
         dep = ref.split("/")[1]
-        if not cards[dep].progress_closed:
-            raise ValueError(f"unmet dependency {dep}")
-        if dep not in _FINDINGS:
-            continue
-        # A checked HOLD consumes a round. Repairs can proceed independently,
-        # but adoption must wait for the corresponding findings to close.
-        progress = cards[dep].fields["progress"]
-        verdict = re.match(r"^\[x\] \[(ACCEPT|HOLD)(?: 1/1)?\]\(", progress)
-        if not verdict:
-            raise ValueError(f"unresolved verdict for {dep}")
-        pattern = _FINDINGS[dep]
-        if re.fullmatch(pattern, row):
-            continue
-        findings = [k for k in cards if re.fullmatch(pattern, k)]
-        if verdict[1] == "HOLD" and not findings:
-            raise ValueError(f"unresolved {dep} HOLD")
-        for finding in findings:
-            if not cards[finding].progress_closed:
-                raise ValueError(f"unresolved {dep} finding {finding}")
+        _require_closed(cards, dep, row)

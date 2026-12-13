@@ -255,3 +255,40 @@ class EmptyRetirement(_LocalFixture):
             self.assertEqual(dev.main()["retired"], self.row["operation"])
             self.assertEqual((control / "otto-current").resolve(), host)
             self.worker.assert_called_once()
+
+
+class PreparationPackets(unittest.TestCase):
+    def test_exact_preparation_files_only(self):
+        for project, row, route, allowed, excluded in (
+            ("software-development-template", "SW-7", "S",
+             ["guidance/roles/lead.md", "templates/delivery/lane.md", "templates/delivery/release.md",
+              "tests/test_sw7_guidance.py"],
+             ["guidance", "guidance/roles/launch.py", "guidance/../README.md", "guidance-old/test.md",
+              "templates/delivery/README.md",
+              "dev/agent/start.md", "dev/releases/workspace-delivery/references/astrid-execution.md"]),
+            ("organisation-templates", "TM-2", "X",
+             ["otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py"],
+             ["otto/templates.py.bak", "templates/starter/file", "guidance/start.md", "tests/test_other.py"]),
+        ):
+            packet = dict(project=project, row=row, route=route, branch="main", base="a"*40,
+                          tests=["test_example"], paths=allowed, prompt="Prepare.")
+            self.assertEqual(dev.packet(json.dumps(packet).encode(), "templates-dispatcher")[0], packet)
+            for path in excluded:
+                raw = json.dumps(dict(packet, paths=allowed + [path])).encode()
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    dev.packet(raw, "templates-dispatcher")
+
+    def test_project_base_must_have_current_preparation_packs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            git(root, "init", "-q", "-b", "main")
+            project = "software-development-template"
+            branch = "project/" + project
+            base = commit(root, "dev/projects/organisation-templates/tasks.md", "old contract")
+            git(root, "update-ref", "refs/remotes/origin/" + branch, base)
+            main = commit(root, "dev/projects/organisation-templates/tasks.md", "current contract")
+            git(root, "update-ref", "refs/remotes/origin/main", main)
+            packet = dict(project=project, row="SW-7", branch=branch, base=base, paths=["guidance/test.md"])
+            with patch.object(dev, "remote_refs", return_value={"main": main, branch: base}):
+                with self.assertRaisesRegex(ValueError, "stale preparation"):
+                    dev.current(root, packet, "task/" + project + "/SW-7")

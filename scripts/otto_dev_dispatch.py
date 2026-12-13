@@ -22,7 +22,7 @@ from otto.dispatch_workspace import _git
 from scripts import otto_dev_trial as trial
 from scripts.dispatcher_guard import guard
 from scripts.lane_checkpoint import LANES
-from scripts.otto_dev_eligibility import eligible
+from scripts.otto_dev_eligibility import check_preparation_paths, eligible, preparation_packs
 from scripts.otto_dev_grant import verify_grant, _comment, _ORCHESTRATORS
 from scripts.otto_dev_routes import author_command, author_environment, commit_reply
 from scripts.otto_dev_status import observe, _SCOPES
@@ -56,6 +56,7 @@ def packet(raw, role):
         require(isinstance(items, list) and items and len(set(items)) == len(items)
                 and all(re.fullmatch(regex, s) and not {"", ".", "..", ".git"}.intersection(
                     s.lower().split("/")) for s in items), "invalid " + field)
+    check_preparation_paths(p["project"], p["row"], p["paths"])
     trial.validate(p)
     return p, sha256(raw).hexdigest()
 
@@ -93,6 +94,10 @@ def current(coord, p, task_branch, *, started=False):
                 _git(coord, "rev-parse", "origin/main") and tip == p["base"] ==
                 _git(coord, "rev-parse", "refs/remotes/origin/" + base)
                 and task_branch not in tips, "stale coordinator, moving base or existing task branch")
+    packs = [f"dev/projects/{name}/tasks.md" for name in preparation_packs(p["project"], p["row"])]
+    if packs:
+        require(not _git(coord, "diff", "--name-only", "HEAD", p["base"], "--", *packs),
+                "stale preparation task packs on author base")
     for path in p["paths"]:
         require(_git(source, "ls-tree", p["base"], "--", path).split(" ", 1)[0]
                 in ("", "100644", "100755"), "expected exact ordinary file paths")
