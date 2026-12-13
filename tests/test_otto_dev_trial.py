@@ -119,6 +119,26 @@ class MovingTrial(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checked_tip(missing, base, started=True)
 
+    def test_moved_main_needs_proof_that_no_trial_file_changed(self):
+        from scripts.otto_dev_trial import checked_tip, trial_files_unchanged
+        base, tip = "a" * 40, "b" * 40
+        refs = f"{tip}\trefs/heads/main\n"
+        self.assertEqual(checked_tip(refs, base, started=False,
+                                     trial_unchanged=lambda b, t: True), tip)
+        with self.assertRaises(ValueError):
+            checked_tip(refs, base, started=False, trial_unchanged=lambda b, t: False)
+        other = [{"filename": "docs/readme.md"}]
+        self.assertTrue(trial_files_unchanged({"status": "ahead", "behind_by": 0, "files": other}))
+        for bad in (
+            {"status": "ahead", "behind_by": 0, "files": other + [{"filename": "otto.toml"}]},
+            {"status": "ahead", "behind_by": 0,
+             "files": [{"filename": "x.toml", "previous_filename": "transitions/task-claim.toml"}]},
+            {"status": "diverged", "behind_by": 1, "files": other},
+            {"status": "ahead", "behind_by": 0},
+            {"status": "ahead", "behind_by": 0, "files": other * 300},
+        ):
+            self.assertFalse(trial_files_unchanged(bad), bad)
+
     def test_reject_edited_owner_record(self):
         from scripts.otto_dev_trial import verify_decision
         comment = dict(user={"login": "peteromallet"}, id=TRIAL["owner"],
