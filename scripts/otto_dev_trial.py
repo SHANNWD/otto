@@ -52,12 +52,28 @@ def runtime(coord):
     return coord.parent / "switch/dt5-proof/runtime/bin/python"
 
 
-def checked_tip(refs, base, *, started):
-    """Only proof of the already-dispatched private witness can outlive a ref change."""
+def checked_tip(refs, base, *, started, trial_unchanged=None):
+    """Only proof of the already-dispatched private witness can outlive a ref change.
+
+    Before start, a moved main is accepted only when ``trial_unchanged(base, tip)``
+    proves the base is an ancestor of the tip and no trial file changed between them.
+    """
     match = re.fullmatch(r"([0-9a-f]{40})\s+refs/heads/main\n?", refs)
-    if not match or (match[1] != base and not started):
+    if not match:
         raise ValueError("Astrid main moved or conflicting task branch")
-    return match[1]
+    tip = match[1]
+    if tip != base and not started and not (trial_unchanged and trial_unchanged(base, tip)):
+        raise ValueError("Astrid main moved or conflicting task branch")
+    return tip
+
+
+def trial_files_unchanged(compare):
+    """Read a GitHub compare of base...tip: base is an ancestor, no trial file touched."""
+    files = compare.get("files")
+    if (compare.get("status") not in ("ahead", "identical") or compare.get("behind_by")
+            or files is None or len(files) >= 300):
+        return False  # diverged, or a truncated file list cannot prove the trial unchanged
+    return not any({f.get("filename"), f.get("previous_filename")} & FILES for f in files)
 
 
 def verify_source(coord, p, branch, *, started=False):
@@ -88,7 +104,11 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         raise ValueError("refresh private Astrid input and packet before reserving")
     refs = subprocess.check_output(["git", "ls-remote", "--heads", url, "refs/heads/main",
                                     "refs/heads/" + branch], cwd=repo, text=True, timeout=30)
-    tip = checked_tip(refs, p["base"], started=started)
+    def unchanged(base, tip):
+        return trial_files_unchanged(json.loads(subprocess.check_output(
+            ["gh", "api", "--hostname", "github.com", "--method", "GET",
+             f"repos/{REPO}/compare/{base}...{tip}"], cwd=repo, timeout=30)))
+    tip = checked_tip(refs, p["base"], started=started, trial_unchanged=unchanged)
     data = json.loads(subprocess.check_output(
         ["gh", "api", "--hostname", "github.com", "--method", "GET", "-f", "per_page=1",
          f"repos/{REPO}/compare/{_PLAN}...{p['base']}"], cwd=repo, timeout=30))
