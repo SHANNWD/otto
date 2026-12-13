@@ -176,3 +176,16 @@ the success/retry/reconcile rows asserted exact provider send counts.
   this evidence file is committed on the Otto side. Marketing `main` was
   not touched and the scratch clone was not pushed from.
 
+## Re-check against the shared 0.5.0 candidate, 13 December 2026
+
+On [otto-lead's direction](https://github.com/banodoco/otto/issues/174#issuecomment-7664878124) the proof above was partly re-run against the shared candidate wheel, whose SHA-256 is `f546d4897389a7908b183a6f5e77061bc0a975246a3202fc72b94c73cc55c04d`. This is a new proof, recorded as such. It does not replace the proof above, which was made on a source-built install and not on any wheel.
+
+| Step | Artifact | Result |
+| --- | --- | --- |
+| `otto --root <copy> skills build` on an untouched clone of `banodoco/astrid-marketing` at `ff9a810` | The shared wheel, installed into a fresh virtual environment and reporting `otto 0.5.0` | exit 0 |
+| `otto --root <copy> check` on the same untouched clone | The same wheel | exit 0 |
+
+**What is missing.** The launch trial itself was not repeated. The campaign files, the adapters in `scripts/workspace.py` and the launch rule were written into the disposable Marketing copy and never pushed, so this repository holds only this evidence file. The fixture that the trial needs cannot be reproduced from what survives.
+
+**Claims left.** The launch trial is to be reconstructed as a minimum offline fixture and re-run on the shared wheel, with simulated adapters and no live account or consumer write. That is new work and is queued as such. The live post remains the owner's to approve. No live adoption is complete.
+
