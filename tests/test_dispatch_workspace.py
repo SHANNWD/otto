@@ -155,6 +155,16 @@ assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() 
                 workspace.prove(sha, ("src",), python(command), timeout=timeout)
             self.assertEqual(workspace.verify(("src",)), sha)
 
+    def test_failed_proof_output_is_kept_beside_the_clone(self):
+        workspace = self.prepare()
+        sha = commit(self.path)
+        log = workspace.path.parent / f"proof-{sha[:12]}.log"
+        with self.assertRaisesRegex(WorkspaceError, "exit 3; output in .*proof-"):
+            workspace.prove(sha, ("src",), python("import sys; print('visible failure'); sys.exit(3)"))
+        self.assertIn("visible failure", log.read_text())
+        workspace.prove(sha, ("src",), python("print('ok')"))
+        self.assertFalse(log.exists())
+
     def test_moving_author_and_source_during_proof(self):
         workspace = self.prepare()
         sha = commit(self.path)
