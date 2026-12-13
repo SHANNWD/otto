@@ -47,7 +47,9 @@ def check_preparation_paths(project, row, paths):
                for path in paths):
             raise ValueError("outside SW-7 preparation scope")
     if (project, row) == (_TM, "TM-2"):
-        allowed = {"otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py"}
+        # Lead ruling #133/7671482084 adds the starter wheel test (not the starter) to TM-2.
+        allowed = {"otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py",
+                   "tests/test_starter_wheel.py"}
         if not set(paths) <= allowed:
             raise ValueError("outside TM-2 preparation scope")
 
