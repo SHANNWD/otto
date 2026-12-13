@@ -26,6 +26,8 @@ LANES = {
     "templates-dispatcher": (133, {"organisation-templates": 134, "software-development-template": 135}),
 }
 
+PROJECT_BRANCH_TASKS = {"organisation-templates", "software-development-template"}
+
 
 def read_boards(before):
     # One live GraphQL read for the normal case. Use the URL to avoid
@@ -100,9 +102,21 @@ def next_step(args):
             review_budget.require_ready(tasks, args.row)
             return "Confirm GO and independence. Only review_budget.py start with launch=true permits one reviewer."
         return "Verify the recorded verdict with review_budget.py verify before promoting the report."
+    where = "fetched origin/main"
+    if args.project in PROJECT_BRANCH_TASKS:
+        # Templates cards integrate on their project branch before main (Lead
+        # ruling #133/7679140637), as the packet gate reads them (#364).
+        ref = f"refs/remotes/origin/project/{args.project}"
+        try:
+            tip = review_budget.git("rev-parse", "--verify", "--quiet", ref + "^{commit}")
+        except ValueError:
+            tip = None
+        if tip:
+            tasks = review_budget.git("show", f"{tip}:dev/projects/{args.project}/tasks.md")
+            where = f"fetched origin/project/{args.project}"
     rows = re.findall(r"^\|[ ]*([^\s|]+)[ ]+[^|\n]*\|[ ]*[NSX]\b[^|\n]*\|", tasks, re.M)
     if rows.count(args.row) != 1:
-        raise ValueError("expected one ordinary task in the selected project on fetched origin/main")
+        raise ValueError(f"expected one ordinary task in the selected project on {where}")
     return "Continue only the named ordinary action under existing authority. No reviewer."
 
 
