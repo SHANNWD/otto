@@ -94,6 +94,13 @@ reply hint links the original request, answer and later repeated obstacle.
 Acknowledge the exact intervention in the next update, even after advancing a
 cursor. If GitHub is unavailable, journal still reads local evidence.
 
+Both commands report `shared_capacity`. Its limit is the installed ceiling
+across lanes. Count every unsettled entry, including a proved head awaiting
+release. Check outstanding work outside this journal separately and account
+for any reduction already applied to the ceiling exactly once. With no room,
+continue other work without reserving. Recheck at launch. Only the atomic
+take allocates a slot.
+
 ## Before reserving
 
 Fetch and reconcile the clean coordinator main and project refs. Check the

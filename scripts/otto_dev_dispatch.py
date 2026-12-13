@@ -363,6 +363,13 @@ def execute(args, cfg, store, coord):
     return result
 
 
+def shared_capacity(limit, rows):
+    """Report the same host-wide count used by ReservedDispatch at take."""
+    require(type(limit) is int and limit > 0, "invalid host limit")
+    used = sum(row["phase"] != "closed" for row in rows)
+    return {"limit": limit, "occupied": used, "available": max(0, limit - used)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park"))
@@ -398,7 +405,7 @@ def main():
     require(list(store.binding[1:]) == cfg["index"], "unexpected handoff index")
     rows = inspect_handoffs(store)
     if args.operation == "journal":
-        return {"handoffs": rows}
+        return {"handoffs": rows, "shared_capacity": shared_capacity(cfg["limit"], rows)}
     coord = root / "otto"
     if args.operation == "status":
         args.action = "status"
@@ -407,6 +414,7 @@ def main():
         args.pid, args.session, args.generation = (binding[k] for k in ("pid", "session", "generation"))
         guard(args)
         return {**observe(coord, args.role, handoffs=rows), "binding": binding, "revision": cfg["revision"],
+                "shared_capacity": shared_capacity(cfg["limit"], rows),
                 "shared_unsettled": [r for r in rows if r["phase"] != "closed"]}
     require((args.state_dir / "otto-current").resolve(strict=True) == host, "superseded bridge")
     args.action = "check"

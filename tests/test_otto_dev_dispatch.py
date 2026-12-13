@@ -291,6 +291,18 @@ class EmptyRetirement(_LocalFixture):
             self.worker.assert_called_once()
 
 
+class CapacityTests(unittest.TestCase):
+    def test_limit_is_shared_and_proof_does_not_free_a_slot(self):
+        rows = [dict(phase="closed"), dict(phase="active"), dict(phase="proved")]
+        for limit, available in ((1, 0), (2, 0), (3, 1)):
+            self.assertEqual(dev.shared_capacity(limit, rows),
+                             dict(limit=limit, occupied=2, available=available))
+        self.assertEqual(dev.shared_capacity(1, rows[:1])["available"], 1)
+        for limit in (True, 0, -1, "2"):
+            with self.assertRaises(ValueError):
+                dev.shared_capacity(limit, [])
+
+
 class PreparationPackets(unittest.TestCase):
     def test_exact_preparation_files_only(self):
         for project, row, route, allowed, excluded in (
