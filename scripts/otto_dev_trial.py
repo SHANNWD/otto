@@ -9,8 +9,8 @@ import tomllib
 from otto.dispatch_workspace import _git
 
 REPO = "banodoco/astrid-dev"
-TRIAL = dict(owner=7653065956, source="4293b5f7e306ebed2e01c01e9b1cb399fa49cc25",
-             wheel_sha256="61a48e4fd7460ffc8ecfcc55107ebda693829575fd21875eaa874f7e3d21b191")
+TRIAL = dict(owner=7653065956, source="0045114aa9779c25bbe49dbef91831e22ad44f1d",
+             wheel_sha256="f546d4897389a7908b183a6f5e77061bc0a975246a3202fc72b94c73cc55c04d")
 _DECISION = "f6c337e0a387fd83679b2e52c221a24d111edf8ca4743b60cfb69a160c2ba804"
 _PLAN = "03c0903fb3b892e47d83d04a2fc92f0dc934dc4a"
 FILES = {"otto.toml", "scripts/otto_dev.py", "scripts/test_dev_transitions.py",

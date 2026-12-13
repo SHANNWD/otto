@@ -14,6 +14,25 @@ charges separately. Even an empty journal says nothing about pre-switch workers.
 TD-5a must still demonstrate automatic admission, acceptance and release under
 the installed manifest before moving that authority into Otto.
 
+## Who moves the queue
+
+The Lead sets cross-lane priorities, resolves a shared dependency or authority
+conflict, and owns the shared installation. The incumbent orchestrator owns the
+whole lane. At each pass, serve completed handoffs first, then inspect every
+open row for a next action. An isolated refusal holds the affected assignment
+and overlapping paths. Continue unrelated preparation and eligible work under
+the standing [lane decision](https://github.com/banodoco/otto/issues/174#issuecomment-7664250099).
+When a slot returns the orchestrator can issue its next eligible GO without a
+separate Lead approval. The bound dispatcher alone reserves, starts and closes
+the worker. A review or an owner decision uses its own authority.
+
+If a task fails before any handoff, the dispatcher checks the stopped command,
+board and journal, accounts for any provider work, and resolves a confirmed
+pre-worker reservation on its board. The orchestrator independently checks
+that evidence before replacing the grant. Keep both receipts. For an
+uncertain send or existing journal row follow the recovery procedure below.
+Never make an empty journal into evidence about an earlier host.
+
 ## At every slot
 
 Use the Lead's designated coordinator and sibling control directory. Run this
@@ -23,8 +42,9 @@ from the same session, with ROLE set to the existing signed dispatcher name.
     python3 -I -B "$D" status --role "$ROLE"
     python3 -I -B "$D" journal --role "$ROLE"
 
-Use an absolute Python 3.11+ interpreter. Verify it in the actual background
-launcher before reserving work. A login shell can select a different Python.
+Use an absolute Python 3.11+ interpreter. Run packet preflight through the identical executable and background
+launcher used for launch. Verify the provider CLI there before reserving work.
+A login-shell packet check alone cannot certify the background environment. A login shell can select a different Python.
 Compare the returned generation, session, PID, revision,
 board tips and open tasks against your own session, assignments and Git. Read
 intervening comments in full. A tip is never a read acknowledgement. Status reads
@@ -242,6 +262,22 @@ the original attempt with the Lead. Never create a replacement receipt by guessi
 
 ## Host installation
 
+Keep the entire coordinator, control directory, worker clones, review
+ledger, packets and evidence outside temporary and age- or size-pruned
+workspaces. Exclude the root and its children from normal and emergency
+cleanup. A parent deletion also removes a protected child. Preserve linked
+Git directories and SQLite sidecars. Keep verified SQLite backup API copies
+and matching installation and source identities in independently protected
+storage. Test restore on a separate copy. A snapshot is evidence for
+reconciliation, never permission to relaunch or reset review counts.
+
+A restricted recovery build must name its exit condition. Test a new grant
+after a settled assignment as well as a competing grant during it. Retain
+unknown charges and bar earlier grants. Remove temporary per-packet admission
+limits once the verified cutover finishes. Verify the successor against the
+same handoff index, incumbent identities and known outstanding work. Update
+scheduled instructions and notify the affected orchestrators in the same pass.
+
 Use one canonical local control directory alongside the coordinator checkout
 named otto. Install a wheel built from the exact approved Git archive into lib/
 in a versioned directory under control/. Copy scripts/ from the same archive.
@@ -263,9 +299,9 @@ astrid-dev changes. No remote consumer write, live send, adoption, publication
 or pin edit. All other owner gates remain in place.
 
 Use the same dispatcher, guard, packet, GO, reservation and execution journal.
-The task stays in Otto on #131. Its private input is Astrid main. A local
-candidate from Otto main a0772fe plus the three DT-4/4a guidance, starter
-and test files has fixture commit 4293b5f7e306ebed2e01c01e9b1cb399fa49cc25.
+The task stays in Otto on #131. Its private input is Astrid main. The shared private
+D1 qualification candidate from 5774bcc and accepted DT-4/4a with the
+workstream and skill inventory tests has commit 0045114aa9779c25bbe49dbef91831e22ad44f1d.
 This unpublished fixture is available on the coordinator only. The trial uses
 its exact wheel and separate Python installation. The installation is verified
 against the wheel before use.
