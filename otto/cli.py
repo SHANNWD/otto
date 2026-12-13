@@ -167,6 +167,9 @@ def _parser() -> argparse.ArgumentParser:
     board_post.add_argument("--repo", required=True, help="authorized owner/name")
     board_post.add_argument("--issue", type=int, required=True, help="authorized logical board root issue")
     board_post.add_argument("--board", help="logical board id; defaults to the registered chain/root")
+    board_post.add_argument("--project",
+                            help="named project whose tasks.md rows a GO/RESERVE/RELEASE task must name; "
+                                 "default is every project in the workspace")
     board_post.add_argument("--run", required=True, help="authorized run in the envelope")
     board_post.add_argument("--actor", required=True, help="authorized sender role")
     board_post.add_argument("--actor-session", required=True, help="authorized sender session")
@@ -1195,17 +1198,35 @@ def _board_marks(values) -> dict:
 
 
 def _board_post(args) -> int:
+    from . import boards
     from .boards import parse_message, post_message
 
-    extra_types = (load_workspace(args.root, validate_registrations=False)
-                   .config.board_type_extensions if (args.root / "otto.toml").is_file() else {})
+    workspace = (load_workspace(args.root, validate_registrations=False)
+                 if (args.root / "otto.toml").is_file() else None)
+    extra_types = workspace.config.board_type_extensions if workspace else {}
+    # HB-2d: read the named project's task rows at write time so a
+    # GO/RESERVE/RELEASE task: naming no existing row is refused before posting.
+    if workspace is not None:
+        projects_dir = workspace.paths.get("kinds.project", args.root / "projects")
+    elif (args.root / "dev" / "projects").is_dir():
+        projects_dir = args.root / "dev" / "projects"
+    else:
+        projects_dir = args.root / "projects"
+    if getattr(args, "project", None):
+        tasks_file = projects_dir / args.project / "tasks.md"
+        if not tasks_file.is_file():
+            raise ValueError(f"unknown project {args.project!r}: no tasks.md at {tasks_file}")
+        task_files = [tasks_file]
+    else:
+        task_files = sorted(projects_dir.glob("*/tasks.md")) if projects_dir.is_dir() else []
     raw = (sys.stdin.read() if args.message_file == Path("-")
            else args.message_file.read_text(encoding="utf-8"))
     message = parse_message(raw, extra_types=extra_types)
     effect = post_message(args.repo, args.issue, message, run=args.run,
                           actor=args.actor, actor_session=args.actor_session,
                           extra_types=extra_types, reconcile=args.reconcile,
-                          logical_board=args.board)
+                          logical_board=args.board,
+                          task_row_ids=boards.collect_task_row_ids(task_files))
     effect.needed()
     created = effect.apply()
     result = effect.confirmed_result()
