@@ -262,6 +262,34 @@ class EmptyRetirement(_LocalFixture):
             self.execute()
         self.assertEqual(inspect_handoffs(self.store), (self.row,))
 
+    def test_never_launched_taken_row_retires_once(self):
+        import sqlite3
+        db = sqlite3.connect(self.args.state_dir / "author-handoffs.sqlite3")
+        with db:
+            db.execute("UPDATE worker_handoffs SET phase='taken', launch=NULL WHERE operation=?",
+                       (self.row["operation"],))
+        db.close()
+        row, = inspect_handoffs(self.store)
+        name = dev.sha256(("unlaunched:" + row["operation"]).encode()).hexdigest()
+        for ident in (3, 4):
+            post = self.posts[ident]
+            post["body"] = post["body"].replace(self.launch_digest, name)
+        out = self.execute()
+        self.assertEqual(out["retired"], row["operation"])
+        closed, = inspect_handoffs(self.store)
+        self.assertEqual(closed["phase"], "closed")
+        self.worker.assert_called_once()
+
+    def test_never_launched_row_with_work_is_retained(self):
+        import sqlite3
+        db = sqlite3.connect(self.args.state_dir / "author-handoffs.sqlite3")
+        with db:
+            db.execute("UPDATE worker_handoffs SET phase='taken', launch=NULL, head='abc' WHERE operation=?",
+                       (self.row["operation"],))
+        db.close()
+        with self.assertRaisesRegex(ValueError, "retain work or proof"):
+            self.execute()
+
     def test_maintenance_path_never_launches(self):
         with patch.object(dev.sys, "argv", ["dispatch", "launch", "--role", self.args.role,
                                            "--control", str(self.args.state_dir)]):

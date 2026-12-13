@@ -144,7 +144,7 @@ def release_pair(job, args, board, reserve, packet_digest):
     orch, issuer = _ORCHESTRATORS[role]
     choice = job.choice
     task = choice.task.rsplit("/", 1)[1]
-    require(choice.repo == REPO and os.name == "posix", "unsupported handoff host or trial")
+    require(choice.repo in (REPO, trial.REPO) and os.name == "posix", "unsupported handoff host")
     stop, release = read_comment(args.stop), read_comment(args.release)
     original, reserved = _comment(reserve, board)
     stopped, when = _comment(stop, board)
@@ -207,11 +207,18 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
     stop, release = release_pair(job, args, board, reserve, packet_digest)
 
     def attempt(row):
-        return sha256(row["launch"].encode()).hexdigest()
+        # A never-launched attempt is named by its operation: its gate never opened.
+        return sha256((row["launch"] or "unlaunched:" + row["operation"]).encode()).hexdigest()
 
     def no_worker(row):
-        require(row["phase"] == "active" and not any(row[k] for k in
-                ("head", "reply", "integration", "recovery")), "retain work or proof")
+        require(not any(row[k] for k in ("head", "reply", "integration", "recovery")),
+                "retain work or proof")
+        if row["phase"] == "taken" and row["launch"] is None:
+            # take() prepared the workspace, but activate() refused, so the
+            # gate was never released and no instructions reached a worker.
+            confirm_statement(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
+            return stop["html_url"]
+        require(row["phase"] == "active", "retain work or proof")
         match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
         require(match, "unknown worker identity")
         confirm_statement(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
