@@ -167,19 +167,24 @@ class Workspace:
             raise WorkspaceError("expected proof arguments and a positive timeout")
         if self.verify(allowed_paths) != head_sha:
             raise WorkspaceError("worker head moved before proof")
+        # Keep a failed proof's output beside the worker clone, so the exact
+        # failure is visible without replicating the stripped environment.
+        log = self.path.parent / f"proof-{head_sha[:12]}.log"
         with TemporaryDirectory(dir=self.path.parent, prefix="proof-") as directory:
             proof = Path(directory)
             _clone(self.path, proof, self.task_branch)
             _git(proof, "checkout", "--detach", head_sha)
             _clean(proof, include_ignored=True)
             try:
-                result = subprocess.run(argv, cwd=proof, env=_environment(env), timeout=timeout,
-                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL)
+                with open(log, "wb") as output:
+                    result = subprocess.run(argv, cwd=proof, env=_environment(env), timeout=timeout,
+                                            stdin=subprocess.DEVNULL, stdout=output,
+                                            stderr=subprocess.STDOUT)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                raise WorkspaceError("proof failed to run or timed out") from exc
+                raise WorkspaceError(f"proof failed to run or timed out; output in {log}") from exc
             if result.returncode:
-                raise WorkspaceError(f"proof failed with exit {result.returncode}")
+                raise WorkspaceError(f"proof failed with exit {result.returncode}; output in {log}")
+            log.unlink(missing_ok=True)
             _clean(proof)
             if _git(proof, "rev-parse", "--verify", "HEAD") != head_sha:
                 raise WorkspaceError("proof checkout moved")
