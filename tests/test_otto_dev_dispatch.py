@@ -495,3 +495,23 @@ class TM2FreshPreparation(unittest.TestCase):
                 with self.subTest(packet=packet, digest=digest, rows=rows):
                     self.assertFalse(dev.fresh_preparation(packet, digest, self.TASK, rows))
         self.assertFalse(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
+
+
+class HostLimit(unittest.TestCase):
+    def test_limit_from_one_to_six_only(self):
+        go = dict(id=1, created_at="2026-12-13T18:30:00+00:00")
+        reserve = dict(id=2, created_at="2026-12-13T18:31:00+00:00")
+        packet = dict(project="agent-hosts-and-boards", row="HB-2e", route="N",
+                      paths=["otto/boards.py"])
+        for limit in (1, 3, 6):
+            cfg = dict(limit=limit, grants_after="2026-12-13T02:02:11Z")
+            with self.subTest(limit=limit):
+                dev.replacement_guard(cfg, packet, go, reserve)
+        for limit in (0, 7, "3", 2.0, None):
+            cfg = dict(limit=limit, grants_after="2026-12-13T02:02:11Z")
+            with self.subTest(limit=limit), self.assertRaises(Exception):
+                dev.replacement_guard(cfg, packet, go, reserve)
+
+    def test_shared_capacity_counts_every_unsettled_author(self):
+        rows = [dict(phase="active"), dict(phase="proved"), dict(phase="closed")]
+        self.assertEqual(dev.shared_capacity(3, rows), {"limit": 3, "occupied": 2, "available": 1})

@@ -335,8 +335,13 @@ def fresh_preparation(p, digest, task, rows):
             and prior[0]["head"] == _TM2_RETAINED)
 
 
+MAX_AUTHORS = 6
+
+
 def replacement_guard(cfg, p, go, reserve, digest=None):
-    require(type(cfg.get("limit")) is int and cfg["limit"] == 1, "one usable slot only")
+    # Owner approval 13 Dec 18:20Z: up to 6 concurrent authors; the host file sets
+    # the live limit. The journal still refuses a shared task, branch or path.
+    require(type(cfg.get("limit")) is int and 1 <= cfg["limit"] <= MAX_AUTHORS, "host limit out of range")
     require(cfg.get("grants_after") == "2026-12-13T02:02:11Z", "unexpected epoch")
     board_scope(p)
     if p["row"] == "SW-7":
