@@ -44,13 +44,18 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def repair_branch(p):
+    """A superseded red attempt's preserved head; a repair GO may base on it."""
+    return f"repair/{p['project']}/{p['row']}"
+
+
 def packet(raw, role):
     p = json.loads(raw)
     require(set(p) - {"trial"} == {"project", "row", "route", "branch", "base", "paths", "tests", "prompt"}
             and p["project"] in LANES[role][1]
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", p["row"])
             and p["row"] not in ("R", "RS1") and p["route"] in ("N", "X", "S")
-            and p["branch"] in ("main", "project/" + p["project"])
+            and p["branch"] in ("main", "project/" + p["project"], repair_branch(p))
             and re.fullmatch("[a-f0-9]{40}", p["base"])
             and isinstance(p["prompt"], str) and p["prompt"].strip(), "invalid packet")
     for field, regex in (("paths", r"[\w./-]+"), ("tests", r"test_\w+(?:\.\w+)*")):
@@ -146,7 +151,8 @@ def landed_on_branch(coord, p, head, body):
     author work for this card, and the card must be ticked there."""
     branch = "origin/" + p["branch"]
     try:
-        _git(coord, "merge-base", "--is-ancestor", head, branch)
+        _git(coord, "merge-base", "--is-ancestor", head,
+             "origin/main" if p["branch"] == repair_branch(p) else branch)
         return
     except WorkspaceError:
         if p["project"] not in _OVERRIDABLE:
@@ -164,11 +170,11 @@ def landed_on_branch(coord, p, head, body):
 
 
 def supersede(job, agent, args, coord, board, reserve, digest, p):
-    """Close an exited author's red attempt whose exact head is preserved on the
-    project branch, so a repair attempt can start from it under a new GO
+    """Close an exited author's red attempt whose exact head is preserved on
+    repair/<project>/<row>, so a repair attempt can start from it under a new GO
     (#177/7682854624). The task stays open; nothing is accepted or merged."""
     stop, release = release_pair(job, args, board, reserve, digest)
-    preserved = "project/" + p["project"]
+    preserved = repair_branch(p)
 
     def stopped(row):
         require(row["phase"] == "testing" and row["head"] and not row["integration"],
