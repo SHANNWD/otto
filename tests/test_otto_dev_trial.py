@@ -11,8 +11,8 @@ from test_dispatch_workspace import commit, git
 
 
 ROLE = "transitions-dispatch-manager"
-RECEIPT = dict(owner=7653065956, source="4293b5f7e306ebed2e01c01e9b1cb399fa49cc25",
-               wheel_sha256="61a48e4fd7460ffc8ecfcc55107ebda693829575fd21875eaa874f7e3d21b191")
+RECEIPT = dict(owner=7653065956, source="0045114aa9779c25bbe49dbef91831e22ad44f1d",
+               wheel_sha256="f546d4897389a7908b183a6f5e77061bc0a975246a3202fc72b94c73cc55c04d")
 PATHS = ["otto.toml", "scripts/otto_dev.py", "transitions/task-claim.toml",
          "transitions/task-close.toml", "transitions/task-accept.toml",
          "scripts/test_dev_transitions.py"]

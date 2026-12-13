@@ -219,8 +219,10 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
 
 
 # Temporary restriction only for a separately authorized replacement host.
-# Over-reserve overlapping path names across repos until both attempts resolve.
+# TD-5a remains charged. Its writes are excluded, including case aliases.
 _HELD_PATHS = (
+    'tests/fixtures/task_dispatch/td-5a',
+    'tests/test_dispatch_dev_adoption.py',
     'dev/delivery.py',
     'dev/otto.toml',
     'dev/projects/task-dispatch-and-flow/evidence/td-5a.md',
@@ -228,30 +230,15 @@ _HELD_PATHS = (
     'dev/transitions/task-accept.toml',
     'dev/transitions/task-claim.toml',
     'dev/transitions/task-release.toml',
-    'otto.toml',
-    'scripts/otto_dev.py',
-    'scripts/test_dev_transitions.py',
-    'tests/fixtures/task_dispatch/td-5a',
-    'tests/test_dispatch_dev_adoption.py',
-    'transitions/task-accept.toml',
-    'transitions/task-claim.toml',
-    'transitions/task-close.toml',
 )
 
 
-def replacement_guard(cfg, p, go, reserve):
-    """Retain the lost charge, bar held work, and reject all pre-cutover grants."""
-    require(type(cfg.get("limit")) is int and cfg["limit"] == 1, "one usable slot only")
-    cutoff = cfg.get("grants_after")
-    require(isinstance(cutoff, str) and re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", cutoff),
-            "missing verified cutover")
-    require(cutoff == "2026-12-13T02:02:11Z", "unexpected epoch")
-    when = datetime.fromisoformat(cutoff)
-    require(when > datetime(2026, 12, 12, 18, 46, tzinfo=timezone.utc)
-            and all(datetime.fromisoformat(x["created_at"]) > when for x in (go, reserve)),
-            "earlier grant or reservation")
-    require(p["row"].casefold() not in ("td-5a", "dt-5") and "trial" not in p,
-            "original attempt still held")
+def board_scope(p):
+    require(p["row"].casefold() != "td-5a", "original attempt still held")
+    if p["row"].casefold() == "dt-5" or "trial" in p:
+        require(p["row"] == "DT-5" and p.get("trial") == trial.TRIAL,
+                "only the fresh approved private trial")
+    require(p["row"] != "DT-6", "consumer live post needs a separate owner decision")
     for f in p["paths"]:
         path = Path(f.casefold())
         for held in _HELD_PATHS:
@@ -260,15 +247,27 @@ def replacement_guard(cfg, p, go, reserve):
                     "overlap with held scope")
 
 
-_ONLY_PACKET = "7b8927db66c68fde3b8a225447e724113246a978a3c1283af61e148c06f983e9"
+def replacement_guard(cfg, p, go, reserve):
+    require(type(cfg.get("limit")) is int and cfg["limit"] == 1, "one usable slot only")
+    require(cfg.get("grants_after") == "2026-12-13T02:02:11Z", "unexpected epoch")
+    board_scope(p)
+    if p["row"] == "SW-7":
+        require((go["id"], reserve["id"]) == (7664196388, 7664206757), "preserve incumbent")
+        since = cfg["grants_after"]
+    else:
+        since = "2026-12-13T02:16:22Z"
+    require(all(datetime.fromisoformat(x["created_at"]) > datetime.fromisoformat(since)
+                for x in (go, reserve)), "superseded grant or reservation")
 
 
 def execute(args, cfg, store, coord):
+    admission = replacement_guard if "grants_after" in cfg else None
     raw = args.packet.read_bytes()
     p, digest = packet(raw, args.role)
-    require(digest == _ONLY_PACKET and args.role == "templates-dispatcher"
-            and args.operation in ("launch", "park") and p["row"] == "SW-7"
-            and p["route"] == "S", "isolated SW-7 only")
+    if admission:
+        board_scope(p)
+    if admission and p["row"] == "SW-7":
+        require(args.operation == "park" and digest == "7b8927db66c68fde3b8a225447e724113246a978a3c1283af61e148c06f983e9", "preserve existing SW-7")
     lane, projects = LANES[args.role]
     board = projects[p["project"]]
     agent = f"{args.session}-{args.reserve}"
@@ -286,14 +285,15 @@ def execute(args, cfg, store, coord):
                          trial.REPO if witness else REPO, p["base"], f"go-{args.go}", f"reserve-{args.reserve}")
     grant = Permit(root / "source", p["branch"], branch, tuple(p["paths"]),
                    (python, "-I", "-B", "-c", command, *p["tests"]),
-                   cfg["revision"] + "-" + digest)
+                   ("f53555893b8c9051fabdcac566cfd8065cb214c9" if admission and p["row"] == "SW-7" else cfg["revision"]) + "-" + digest)
 
     def authority():
         guard(args)
         go, reserve = read_comment(args.go), read_comment(args.reserve)
         verify_grant(go, reserve, board=board, role=args.role, session=args.session,
                      task=p["row"], route=p["route"], base=p["base"], packet=digest)
-        replacement_guard(cfg, p, go, reserve)
+        if admission:
+            admission(cfg, p, go, reserve)
         return reserve
 
     latest = None
@@ -347,7 +347,7 @@ def execute(args, cfg, store, coord):
     if preparation_packs(p["project"], p["row"]):
         require(not any(r["task"] == choice.task and r["head"] for r in inspect_handoffs(store)),
                 "retain the original preparation and author")
-    require(not inspect_handoffs(store), "one initial take only, retain any prior attempt")
+
     verify(choice, grant, None)
     env = author_environment(p["route"])
     root.mkdir(mode=0o700)
@@ -402,12 +402,6 @@ def main():
     parser.add_argument("--seen", nargs=3)
     args = parser.parse_args()
     host = HERE
-    require(args.control is None, "historical control is unavailable")
-    if args.operation not in ("status", "journal"):
-        require(args.role == "templates-dispatcher" and args.operation in ("packet", "launch", "park"),
-                "SW-7 preparation only")
-        require(args.packet and sha256(args.packet.read_bytes()).hexdigest() == _ONLY_PACKET,
-                "only approved SW-7 file set and packet")
     if args.control is not None:
         # A checked maintenance build can read the original installation's
         # binding without switching the active bridge or serving new jobs.
@@ -415,6 +409,8 @@ def main():
         host = (args.control / "otto-current").resolve(strict=True)
     if args.operation == "packet":
         p, digest = packet(args.packet.read_bytes(), args.role)
+        board_scope(p)
+        require(p["row"] != "SW-7", "retain the original SW-7 author")
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
@@ -443,6 +439,12 @@ def main():
                 "shared_unsettled": [r for r in rows if r["phase"] != "closed"]}
     require((args.state_dir / "otto-current").resolve(strict=True) == host, "superseded bridge")
     args.action = "check"
+    # A maintenance process can only retire a stopped attempt on its own
+    # installation. Never point this replacement at a different journal.
+    if args.control is not None:
+        require(not (HERE / "host.json").exists(), "control override is retirement only for maintenance")
+        return execute(args, cfg, store, coord)
+    require(cfg.get("grants_after") == "2026-12-13T02:02:11Z", "wrong domain")
     return execute(args, cfg, store, coord)
 
 

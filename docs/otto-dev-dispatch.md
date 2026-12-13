@@ -23,8 +23,9 @@ from the same session, with ROLE set to the existing signed dispatcher name.
     python3 -I -B "$D" status --role "$ROLE"
     python3 -I -B "$D" journal --role "$ROLE"
 
-Use an absolute Python 3.11+ interpreter. Verify it in the actual background
-launcher before reserving work. A login shell can select a different Python.
+Use an absolute Python 3.11+ interpreter. Run packet preflight through the identical executable and background
+launcher used for launch. Verify the provider CLI there before reserving work.
+A login-shell packet check alone cannot certify the background environment. A login shell can select a different Python.
 Compare the returned generation, session, PID, revision,
 board tips and open tasks against your own session, assignments and Git. Read
 intervening comments in full. A tip is never a read acknowledgement. Status reads
@@ -263,9 +264,9 @@ astrid-dev changes. No remote consumer write, live send, adoption, publication
 or pin edit. All other owner gates remain in place.
 
 Use the same dispatcher, guard, packet, GO, reservation and execution journal.
-The task stays in Otto on #131. Its private input is Astrid main. A local
-candidate from Otto main a0772fe plus the three DT-4/4a guidance, starter
-and test files has fixture commit 4293b5f7e306ebed2e01c01e9b1cb399fa49cc25.
+The task stays in Otto on #131. Its private input is Astrid main. The shared private
+D1 qualification candidate from 5774bcc and accepted DT-4/4a with the
+workstream and skill inventory tests has commit 0045114aa9779c25bbe49dbef91831e22ad44f1d.
 This unpublished fixture is available on the coordinator only. The trial uses
 its exact wheel and separate Python installation. The installation is verified
 against the wheel before use.
