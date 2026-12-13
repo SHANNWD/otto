@@ -19,7 +19,7 @@ if __name__ == "__main__":
 
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
 from otto.dispatch_workers import Permit, dispatch_pass, inspect_handoffs, run_cli
-from otto.dispatch_workspace import _git
+from otto.dispatch_workspace import WorkspaceError, _git
 from otto.templates import read_task_rows
 from scripts import otto_dev_trial as trial
 from scripts.dispatcher_guard import guard
@@ -128,16 +128,52 @@ def current(coord, p, task_branch, *, started=False):
     return tip
 
 
+def task_closed(coord, role, task, p):
+    """Templates cards integrate and tick on their project branch before main
+    (#133/7679140637), so they settle on that tick. Others settle on main."""
+    open_tasks = observe(coord, role)["open_tasks"]
+    if p["project"] not in _OVERRIDABLE:
+        return task not in open_tasks
+    from scripts.otto_dev_eligibility import _cards
+    card = _cards(coord, p["project"]).get(p["row"])
+    return task not in open_tasks or bool(card and card.progress_closed)
+
+
+def landed_on_branch(coord, p, head, body):
+    """The proved head must be on the base branch. A Templates card whose author
+    work was re-recorded on its project branch may instead name that commit in
+    its RELEASE as "Landed <sha>": it must be on the branch, be the recorded
+    author work for this card, and the card must be ticked there."""
+    branch = "origin/" + p["branch"]
+    try:
+        _git(coord, "merge-base", "--is-ancestor", head, branch)
+        return
+    except WorkspaceError:
+        if p["project"] not in _OVERRIDABLE:
+            raise
+    landed = [l.split()[1] for l in body.splitlines()
+              if re.fullmatch(r"Landed [0-9a-f]{40}", l.strip())]
+    require(len(landed) == 1, "proved head is not on the project branch")
+    _git(coord, "merge-base", "--is-ancestor", landed[0], branch)
+    subject = _git(coord, "log", "-1", "--format=%s", landed[0])
+    require(subject == f"Record author work for task:{p['project']}/{p['row']}",
+            "landed commit is not this card's author work")
+    from scripts.otto_dev_eligibility import _cards
+    card = _cards(coord, p["project"]).get(p["row"])
+    require(card is not None and card.progress_closed, "card not ticked on the project branch")
+
+
 def checkpoint(coord, args, p, *, operation="launch"):
     # Run this controller's own checkpoint, not the coordinator's copy on main:
     # the coordinator only supplies the fetched refs (#134/7681381413).
+    script = HERE / "scripts" / "lane_checkpoint.py"
     result = subprocess.run(
-        [sys.executable, "-B", str(HERE / "scripts" / "lane_checkpoint.py"), args.role, operation,
+        [sys.executable, "-B", str(script), args.role, operation,
          "--project", p["project"], "--row", p["row"], "--state-dir", str(args.state_dir),
          "--session", args.session, "--pid", str(args.pid), "--generation", str(args.generation),
          "--seen", *args.seen], cwd=coord, text=True, capture_output=True, timeout=90)
     require(not result.returncode and json.loads(result.stdout)["current"] is True,
-            result.stdout.strip() or "stale checkpoint")
+            (result.stdout.strip() or "stale checkpoint") + f" [checkpoint {script}]")
 
 
 def release_pair(job, args, board, reserve, packet_digest):
@@ -459,7 +495,7 @@ def execute(args, cfg, store, coord):
                         from_session=args.session, **{"from": args.role})
         require(all(fields.get(k) == v for k, v in expected.items())
                 and when > _comment(reserve, board)[1], "wrong release")
-        require(choice.task not in observe(coord, args.role)["open_tasks"], "task still open")
+        require(task_closed(coord, args.role, choice.task, p), "task still open")
 
         def released(_, row):
             require(f"Head {row['head']}" in event["body"].splitlines(), "wrong head")
@@ -472,7 +508,7 @@ def execute(args, cfg, store, coord):
                 require(_git(job.path, "rev-parse", "HEAD") == row["head"], "private trial changed")
                 trial.check_delta(job.path, p["base"], row["head"])
             else:
-                _git(coord, "merge-base", "--is-ancestor", row["head"], "origin/" + p["branch"])
+                landed_on_branch(coord, p, row["head"], event["body"])
             return event["html_url"]
 
         job.settle(agent, confirm_release=released)
