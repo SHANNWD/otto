@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tomllib
 import sys
 
 HERE = Path(__file__).resolve().parents[1]
@@ -233,12 +234,42 @@ _HELD_PATHS = (
 )
 
 
+def shapes_edit(p):
+    # #176/7664966478 orders this single file before the still-held TD-5a.
+    return (p["project"], p["row"], p["route"], p["paths"]) == (
+        "declared-workspace-shapes", "DS-12", "N", ["dev/otto.toml"])
+
+
+def check_shapes_order(coord, p):
+    if shapes_edit(p):
+        from scripts.otto_dev_eligibility import _cards, _require_closed
+        _require_closed(_cards(coord, p["project"]), "DS-12a", "DS-12")
+
+
+def check_shapes_delta(root, base, head):
+    def protected(commit):
+        raw = _git(root, "show", commit + ":dev/otto.toml")
+        config = tomllib.loads(raw)
+        for key in ("kinds", "relation_kinds", "views"):
+            config.pop(key, None)
+        return config
+
+    original = protected(base)
+    _git(root, "merge-base", "--is-ancestor", base, head)
+    for commit in _git(root, "rev-list", base + ".." + head).splitlines():
+        require(_git(root, "ls-tree", commit, "--", "dev/otto.toml").startswith("100644 "),
+                "expected ordinary dev/otto.toml")
+        require(protected(commit) == original, "change outside Shapes declaration")
+
+
 def board_scope(p):
     require(p["row"].casefold() != "td-5a", "original attempt still held")
     if p["row"].casefold() == "dt-5" or "trial" in p:
         require(p["row"] == "DT-5" and p.get("trial") == trial.TRIAL,
                 "only the fresh approved private trial")
     require(p["row"] != "DT-6", "consumer live post needs a separate owner decision")
+    if shapes_edit(p):
+        return
     for f in p["paths"]:
         path = Path(f.casefold())
         for held in _HELD_PATHS:
@@ -263,6 +294,8 @@ def replacement_guard(cfg, p, go, reserve, digest=None):
     if p["row"] == "SW-7":
         require((go["id"], reserve["id"]) == (7664196388, 7664206757), "preserve incumbent")
         since = cfg["grants_after"]
+    elif shapes_edit(p):
+        since = "2026-12-13T03:13:26Z"
     elif digest and author_binding(p, digest) != p["route"]:
         since = "2026-12-13T02:54:45Z"
     else:
@@ -314,6 +347,7 @@ def execute(args, cfg, store, coord):
         authority()
         active = any(r["operation"] == choice.grant and r["launch"] for r in inspect_handoffs(store))
         latest = current(coord, p, branch, started=active)
+        check_shapes_order(coord, p)
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved=witness)
         if not active:
             require(f"{board}={args.reserve}" in args.seen, "reservation must be latest on project")
@@ -383,6 +417,8 @@ def execute(args, cfg, store, coord):
         changed = _git(take.workspace.path, "log", "--name-only", "--no-renames", "--format=",
                        "--diff-merges=first-parent", "-z", p["base"] + ".." + head)
         require(set(changed.split("\0")) - {""} <= set(grant.paths), "not an exact file change")
+        if shapes_edit(p):
+            check_shapes_delta(take.workspace.path, p["base"], head)
         if witness:
             trial.check_delta(take.workspace.path, p["base"], head)
         return head, f"local-{args.reserve}-{head}"
@@ -424,6 +460,7 @@ def main():
         require(p["row"] != "SW-7", "retain the original SW-7 author")
         coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
+        check_shapes_order(coord, p)
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
         author_environment(author_binding(p, digest))
         author_command(author_binding(p, digest), now=datetime.now(timezone.utc))
