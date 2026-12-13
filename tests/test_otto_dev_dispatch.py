@@ -669,3 +669,24 @@ class HostLimit(unittest.TestCase):
     def test_shared_capacity_counts_every_unsettled_author(self):
         rows = [dict(phase="active"), dict(phase="proved"), dict(phase="closed")]
         self.assertEqual(dev.shared_capacity(3, rows), {"limit": 3, "occupied": 2, "available": 1})
+
+
+class CheckpointSource(unittest.TestCase):
+    def test_launch_checkpoint_runs_this_controllers_copy_in_the_coordinator(self):
+        args = Namespace(role="templates-dispatcher", state_dir=Path("/state"), session="s",
+                         pid=1, generation=2, seen=["174=1", "133=2", "134=3"])
+        p = dict(project="organisation-templates", row="TM-2.1")
+        ran = []
+
+        def run(argv, **kw):
+            ran.append((argv, kw))
+            return Namespace(returncode=0, stdout=json.dumps({"current": True}))
+
+        with patch.object(dev.subprocess, "run", side_effect=run):
+            dev.checkpoint(Path("/coord"), args, p)
+        argv, kw = ran[0]
+        script = Path(argv[2])
+        self.assertTrue(script.is_absolute())
+        self.assertEqual(script, dev.HERE / "scripts" / "lane_checkpoint.py")
+        self.assertTrue(script.is_file())
+        self.assertEqual(kw["cwd"], Path("/coord"))

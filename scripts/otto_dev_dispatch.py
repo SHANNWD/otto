@@ -129,8 +129,10 @@ def current(coord, p, task_branch, *, started=False):
 
 
 def checkpoint(coord, args, p, *, operation="launch"):
+    # Run this controller's own checkpoint, not the coordinator's copy on main:
+    # the coordinator only supplies the fetched refs (#134/7681381413).
     result = subprocess.run(
-        [sys.executable, "-B", "scripts/lane_checkpoint.py", args.role, operation,
+        [sys.executable, "-B", str(HERE / "scripts" / "lane_checkpoint.py"), args.role, operation,
          "--project", p["project"], "--row", p["row"], "--state-dir", str(args.state_dir),
          "--session", args.session, "--pid", str(args.pid), "--generation", str(args.generation),
          "--seen", *args.seen], cwd=coord, text=True, capture_output=True, timeout=90)
