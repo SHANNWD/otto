@@ -104,9 +104,9 @@ def current(coord, p, task_branch, *, started=False):
     return tip
 
 
-def checkpoint(coord, args, p):
+def checkpoint(coord, args, p, *, operation="launch"):
     result = subprocess.run(
-        [sys.executable, "-B", "scripts/lane_checkpoint.py", args.role, "launch",
+        [sys.executable, "-B", "scripts/lane_checkpoint.py", args.role, operation,
          "--project", p["project"], "--row", p["row"], "--state-dir", str(args.state_dir),
          "--session", args.session, "--pid", str(args.pid), "--generation", str(args.generation),
          "--seen", *args.seen], cwd=coord, text=True, capture_output=True, timeout=90)
@@ -114,31 +114,73 @@ def checkpoint(coord, args, p):
             result.stdout.strip() or "stale checkpoint")
 
 
-def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
-    """Observe an externally released empty author. No retry or release authority."""
+def release_pair(job, args, board, reserve, packet_digest):
+    """Match both external decisions to the original dispatcher reservation."""
     role, session = args.role, args.session
     orch, issuer = _ORCHESTRATORS[role]
     choice = job.choice
     task = choice.task.rsplit("/", 1)[1]
-    require(choice.repo == REPO and os.name == "posix", "unsupported retirement host or trial")
+    require(choice.repo == REPO and os.name == "posix", "unsupported handoff host or trial")
     stop, release = read_comment(args.stop), read_comment(args.release)
     original, reserved = _comment(reserve, board)
     stopped, when = _comment(stop, board)
     released, end = _comment(release, board)
     require(reserved < when < end and len({f["message_id"] for f in
-            (original, stopped, released)}) == 3, "missing ordered retirement receipts")
+            (original, stopped, released)}) == 3, "missing ordered handoff receipts")
     for fields, kind, sender, target, source, destination in (
             (stopped, "STATUS", orch, role, issuer, session),
             (released, "RELEASE", role, orch, session, issuer)):
         expected = dict(run=RUN, type=kind, task=task, route=choice.route, base=choice.base,
                         packet_sha256=packet_digest, reply_to=reserve["html_url"],
                         to=target, from_session=source, to_session=destination, **{"from": sender})
-        require(all(fields.get(k) == v for k, v in expected.items()), "wrong retirement receipt")
+        require(all(fields.get(k) == v for k, v in expected.items()), "wrong handoff receipt")
 
-    def confirm(event, statement):
-        content = event["body"].replace("\r\n", "\n").split("\n\n", 1)[1]
-        require(content.rsplit("\nSigned: ", 1)[0].strip() == statement,
-                "missing exact retirement statement")
+    return stop, release
+
+
+def confirm_statement(event, statement):
+    content = event["body"].replace("\r\n", "\n").split("\n\n", 1)[1]
+    require(content.rsplit("\nSigned: ", 1)[0].strip() == statement,
+            "missing exact handoff statement")
+
+
+def park_preparation(job, agent, args, coord, board, reserve, digest, p):
+    """Observe release of a proved, preserved preparation. Never accept its card."""
+    require(preparation_packs(p["project"], p["row"]), "not an isolated preparation")
+    rows = [r for r in inspect_handoffs(job.store) if r["operation"] == job.operation]
+    require(len(rows) == 1 and rows[0]["phase"] == "proved" and rows[0]["agent"] == agent
+            and rows[0]["head"] and rows[0]["reply"] and not rows[0]["integration"],
+            "expected original proved preparation")
+    prior = rows[0]
+    head, branch = prior["head"], job.permit.task_branch
+    stop, release = release_pair(job, args, board, reserve, digest)
+    confirm_statement(stop, f"Park proved preparation {head} on {branch}. Keep task open and retain author.")
+    confirm_statement(release, f"Released preparation {head} after {stop['html_url']}")
+    require(args.seen and f"{board}={args.release}" in args.seen, "read the release first")
+    status = observe(coord, args.role)
+    require(job.choice.task in status["open_tasks"] and
+            status["tips"][str(board)] == release["html_url"], "reconcile current project")
+    eligible(coord, args.role, p["project"], p["row"], p["route"])
+    checkpoint(coord, args, p, operation="promote")
+    refs = remote_refs(coord, p["branch"], branch)
+    require(refs.get("main") == status["main"] == _git(coord, "rev-parse", "origin/main")
+            and refs.get(p["branch"]) == p["base"] and refs.get(branch) == head
+            and _git(job.path, "rev-parse", "HEAD") == head
+            and not _git(job.path, "status", "--porcelain"), "unconfirmed preparation head or base")
+    guard(args)
+
+    def confirmed(_, row):
+        require(row == prior, "preparation changed during release")
+        return release["html_url"]
+
+    job.settle(agent, confirm_release=confirmed)
+    return dict(parked=job.operation, task=job.choice.task, head=head, release=release["html_url"])
+
+
+def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
+    """Observe an externally released empty author. No retry or release authority."""
+    role, choice = args.role, job.choice
+    stop, release = release_pair(job, args, board, reserve, packet_digest)
 
     def attempt(row):
         return sha256(row["launch"].encode()).hexdigest()
@@ -148,7 +190,7 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
                 ("head", "reply", "integration", "recovery")), "retain work or proof")
         match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
         require(match, "unknown worker identity")
-        confirm(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
+        confirm_statement(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
         try:
             os.kill(int(match[1]), 0)
         except ProcessLookupError:
@@ -156,7 +198,7 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
         raise ValueError("worker PID present, retain custody")
 
     def cleared(_, row):
-        confirm(release, f"Released empty attempt {attempt(row)} after {stop['html_url']}")
+        confirm_statement(release, f"Released empty attempt {attempt(row)} after {stop['html_url']}")
         status = observe(coord, role)
         require(choice.task in status["open_tasks"] and
                 status["tips"][str(board)] == release["html_url"], "reconcile current project")
@@ -222,6 +264,8 @@ def execute(args, cfg, store, coord):
                            scratch=args.state_dir, limit=cfg["limit"])
     if args.operation == "retire":
         return retire_empty(job, agent, args, coord, board, authority(), digest)
+    if args.operation == "park":
+        return park_preparation(job, agent, args, coord, board, authority(), digest, p)
     if args.operation == "settle":
         reserve = authority()
         event = read_comment(args.release)
@@ -251,6 +295,9 @@ def execute(args, cfg, store, coord):
         return dict(closed=choice.task, release=event["html_url"])
 
     require(args.operation == "launch", "unknown operation")
+    if preparation_packs(p["project"], p["row"]):
+        require(not any(r["task"] == choice.task and r["head"] for r in inspect_handoffs(store)),
+                "retain the original preparation and author")
     verify(choice, grant, None)
     env = author_environment(p["route"])
     root.mkdir(mode=0o700)
@@ -295,7 +342,7 @@ def execute(args, cfg, store, coord):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire"))
+    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park"))
     parser.add_argument("--role", required=True, choices=LANES)
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--session")

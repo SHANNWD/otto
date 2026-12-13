@@ -11,7 +11,7 @@ from otto.dispatch_reserved import HandoffIndex
 from otto.dispatch_workers import enable_handoffs, inspect_handoffs
 from scripts import otto_dev_dispatch as dev
 from test_dispatch_workspace import commit, git, python
-from test_otto_dev_eligibility import TD, HEADER
+from test_otto_dev_eligibility import DONE, HEADER, HOLD, SW, SW_OPT, TD, TM
 from test_otto_dev_grant import pair, TD_SESSION
 
 
@@ -43,25 +43,66 @@ class Check(unittest.TestCase):
         index.touch()
         self.store = HandoffIndex(index)
         enable_handoffs(self.store)
-        go, reserve, kw = pair()
-        self.args = Namespace(role=kw["role"], packet=root / "packet", go=1, reserve=2,
-                              session=TD_SESSION, operation="launch", state_dir=root,
-                              seen=["174=6", "175=7", "177=2"], release=3)
+        self.args = Namespace(packet=root / "packet", go=1, reserve=2, operation="launch",
+                              state_dir=root, release=3)
+        self.posts = {}
         self.p = dict(project=TD, row="TD-4", route=self.route, branch="main", base=self.base,
                       tests=["test_result"], paths=["result"], prompt="Write pass.")
-        raw = json.dumps(self.p).encode()
-        self.args.packet.write_bytes(raw)
-        digest = dev.packet(raw, self.args.role)[1]
-        for c in (go, reserve):
-            c["body"] = c["body"].replace("R.4", "TD-4").replace("a"*40, self.base).replace("b"*64, digest)
-            c["body"] = c["body"].replace("route: X", "route: " + self.route)
-        self.posts = {1:go, 2:reserve}
+        self.grant(177, 175)
         self.stub("read_comment", side_effect=self.posts.__getitem__)
         self.stub("guard")
         self.checkpoint = self.stub("checkpoint")
         self.remote = self.stub("remote_refs", return_value={"main": self.base})
         self.worker = self.stub("author_command", return_value=python(
             "from pathlib import Path; Path('result').write_text('pass')"))
+
+    def grant(self, board, lane):
+        go, reserve, kw = pair(board)
+        self.args.role, self.args.session = kw["role"], kw["session"]
+        self.args.seen = ["174=6", f"{lane}=7", f"{board}=2"]
+        raw = json.dumps(self.p).encode()
+        self.args.packet.write_bytes(raw)
+        digest = dev.packet(raw, self.args.role)[1]
+        for c in (go, reserve):
+            c["body"] = c["body"].replace("R.4", self.p["row"]).replace("a"*40, self.base).replace("b"*64, digest)
+            c["body"] = c["body"].replace("route: X", "route: " + self.route)
+        self.posts.update({1: go, 2: reserve})
+
+    def receipt(self, ident, kind, sender, target, source, destination, statement):
+        reserve = self.posts[2]
+        t = f"2026-12-12T13:13:0{ident}Z"
+        header = dict(line.split(": ", 1) for line in reserve["body"].split("\n\n")[0].splitlines())
+        header.update(type=kind, message_id=f"m{ident}", reply_to=reserve["html_url"],
+                      to=target, from_session=source, to_session=destination, **{"from": sender})
+        body = "\n".join(f"{k}: {v}" for k, v in header.items())
+        return dict(reserve, id=ident, created_at=t, updated_at=t,
+                    body=body + f"\n\n{statement}\n\nSigned: {sender}\n",
+                    html_url=reserve["html_url"][:-1] + str(ident))
+
+    def prepare_park(self, board):
+        self.execute()
+        self.row, = inspect_handoffs(self.store)
+        self.assertEqual(self.row["phase"], "proved")
+        self.args.operation = "park"
+        self.args.stop, self.args.release = 3, 4
+        self.args.seen[-1] = f"{board}=4"
+        orch, issuer = dev._ORCHESTRATORS[self.args.role]
+        head, branch = self.row["head"], self.row["branch"]
+        self.posts[3] = self.receipt(3, "STATUS", orch, self.args.role, issuer, self.args.session,
+                                     f"Park proved preparation {head} on {branch}. Keep task open and retain author.")
+        self.posts[4] = self.receipt(4, "RELEASE", self.args.role, orch, self.args.session, issuer,
+                                     f"Released preparation {head} after {self.posts[3]['html_url']}")
+        self.status = dict(main=self.base, open_tasks=[self.row["task"]],
+                           tips={str(board): self.posts[4]["html_url"]})
+        self.stub("observe", return_value=self.status)
+        self.remote.return_value[branch] = head
+        self.checkpoint.reset_mock()
+
+    def assert_park_refused(self):
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(inspect_handoffs(self.store), (self.row,))
+        self.worker.assert_called_once()
 
     def stub(self, name, **options):
         return self.enterContext(patch.object(dev, name, **options))
@@ -93,6 +134,10 @@ class MetaSwitch(_LocalFixture):
 
 
 class LocalSwitch(_LocalFixture):
+    def test_ordinary_proved_work_cannot_park(self):
+        self.prepare_park(177)
+        self.assert_park_refused()
+
     def test_no_modal_configuration_no_handoff(self):
         with patch.dict(os.environ, {"MODAL_PROXY_TOKEN": ""}):
             with self.assertRaisesRegex(RuntimeError, "Modal access"):
@@ -163,24 +208,13 @@ class EmptyRetirement(_LocalFixture):
         self.row, = inspect_handoffs(self.store)
         self.args.operation = "retire"
         self.args.stop, self.args.release = 3, 4
-        reserve = self.posts[2]
         orch, issuer = dev._ORCHESTRATORS[self.args.role]
         launch = self.launch_digest = dev.sha256(self.row["launch"].encode()).hexdigest()
 
-        def receipt(ident, kind, sender, target, source, destination, statement):
-            t = f"2026-12-12T13:13:0{ident}Z"
-            header = dict(line.split(": ", 1) for line in reserve["body"].split("\n\n")[0].splitlines())
-            header.update(type=kind, message_id=f"m{ident}", reply_to=reserve["html_url"],
-                          to=target, from_session=source, to_session=destination, **{"from": sender})
-            body = "\n".join(f"{k}: {v}" for k, v in header.items())
-            return dict(reserve, id=ident, created_at=t, updated_at=t,
-                        body=body + f"\n\n{statement}\n\nSigned: {sender}\n",
-                        html_url=reserve["html_url"][:-1] + str(ident))
-
-        self.posts[3] = receipt(3, "STATUS", orch, self.args.role, issuer, TD_SESSION,
-                                f"Stopped empty attempt {launch}. No outstanding work or reply.")
-        self.posts[4] = receipt(4, "RELEASE", self.args.role, orch, TD_SESSION, issuer,
-                                f"Released empty attempt {launch} after {self.posts[3]['html_url']}")
+        self.posts[3] = self.receipt(3, "STATUS", orch, self.args.role, issuer, TD_SESSION,
+                                     f"Stopped empty attempt {launch}. No outstanding work or reply.")
+        self.posts[4] = self.receipt(4, "RELEASE", self.args.role, orch, TD_SESSION, issuer,
+                                     f"Released empty attempt {launch} after {self.posts[3]['html_url']}")
         self.status = dict(main=self.base, open_tasks=[self.row["task"]],
                            tips={"177": self.posts[4]["html_url"]})
         self.stub("observe", return_value=self.status)
@@ -292,3 +326,84 @@ class PreparationPackets(unittest.TestCase):
             with patch.object(dev, "remote_refs", return_value={"main": main, branch: base}):
                 with self.assertRaisesRegex(ValueError, "stale preparation"):
                     dev.current(root, packet, "task/" + project + "/SW-7")
+
+
+class ProvedPreparation(_LocalFixture):
+    route = "S"
+
+    def setUp(self):
+        super().setUp()
+        contract = HEADER + (
+            f"| TM-1 Contract | S | — | scope | checks | {DONE} |\n"
+            f"| RS1 Review | S | TM-1 | scope | checks | {HOLD} |\n"
+            f"| RS1.1 Repair | S | RS1 | scope | checks | {DONE} |\n"
+            f"| RS1.2 Repair | S | RS1 | scope | checks | {DONE} |\n")
+        commit(self.coord, f"dev/projects/{TM}/tasks.md", contract)
+        sw = SW_OPT + "\n\n" + HEADER + (
+            f"| SW-1 Contract | S | — | scope | checks | {DONE} |\n"
+            f"| RS1 Review | S | SW-1 | scope | checks | {HOLD.replace('HOLD', 'ACCEPT')} |\n"
+            "| SW-7 Guidance | S | RS1 | scope | checks | [ ] |\n")
+        commit(self.coord, f"dev/projects/{SW}/tasks.md", sw)
+        self.base = commit(self.coord, "tests/test_sw7_guidance.py", """import unittest
+from pathlib import Path
+class Check(unittest.TestCase):
+    def test_guidance(self):
+        self.assertEqual(Path('guidance/lead.md').read_text(), 'pass')
+""")
+        branch = "project/" + SW
+        for name in ("main", branch):
+            git(self.coord, "update-ref", "refs/remotes/origin/" + name, self.base)
+        self.remote.return_value = {"main": self.base, branch: self.base}
+        self.p.update(project=SW, row="SW-7", branch=branch, base=self.base,
+                      tests=["test_sw7_guidance"], paths=["guidance/lead.md"])
+        self.grant(135, 133)
+        self.worker.return_value = python("from pathlib import Path; Path('guidance').mkdir(); "
+                                          "Path('guidance/lead.md').write_text('pass')")
+        self.prepare_park(135)
+
+    def test_park_once_keeps_proof_author_and_open_task(self):
+        self.assertEqual(self.execute()["parked"], self.row["operation"])
+        self.assertEqual(self.checkpoint.call_args.kwargs["operation"], "promote")
+        closed, = inspect_handoffs(self.store)
+        self.assertEqual(closed, dict(self.row, phase="closed", recovery=self.posts[4]["html_url"]))
+        self.assertEqual(git(closed["path"], "rev-parse", "HEAD"), self.row["head"])
+        self.assertEqual(git(self.coord, "rev-parse", "HEAD"), self.base)
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.args.operation = "launch"
+        del self.remote.return_value[self.row["branch"]]
+        with self.assertRaisesRegex(ValueError, "retain the original preparation"):
+            self.execute()
+        self.assertEqual(inspect_handoffs(self.store), (closed,))
+        self.worker.assert_called_once()
+
+    def test_missing_or_moved_ref_and_unpublished_local_work_keep_charge(self):
+        refs = self.remote.return_value
+        with patch.dict(refs):
+            del refs[self.row["branch"]]
+            self.assert_park_refused()
+        for name in ("main", self.p["branch"], self.row["branch"]):
+            with self.subTest(name=name), patch.dict(refs, {name: "f"*40}):
+                self.assert_park_refused()
+        path = Path(self.row["path"])
+        (path / "local.md").write_text("pending")
+        self.assert_park_refused()
+        commit(path, "local.md", "unpublished")
+        self.assert_park_refused()
+
+    def test_wrong_receipts_or_stale_cursors_keep_charge(self):
+        for ident, old, new in ((3, self.row["head"], self.base), (3, self.row["branch"], "other"),
+                                (3, "STATUS", "ACK"), (4, "RELEASE", "STATUS"),
+                                (4, self.posts[3]["html_url"], "different"), (4, self.args.session, "other"),
+                                (4, self.row["head"], self.base), (4, "Released", "Released other")):
+            post = self.posts[ident]
+            with self.subTest(old=old), patch.dict(post, body=post["body"].replace(old, new)):
+                self.assert_park_refused()
+        with patch.dict(self.status, open_tasks=[]):
+            self.assert_park_refused()
+        with patch.dict(self.status, tips={"135": "newer"}):
+            self.assert_park_refused()
+        with patch.object(self.args, "seen", ["174=6", "133=7", "135=2"]):
+            self.assert_park_refused()
+        self.checkpoint.side_effect = ValueError("unread")
+        self.assert_park_refused()

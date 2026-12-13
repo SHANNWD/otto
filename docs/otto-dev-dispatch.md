@@ -156,6 +156,40 @@ dispatcher UUID and reply_to pointing to RESERVE. Include a separate body line
       --session "$SESSION" --pid "$PID" --generation "$GEN" \
       --go "$GO_ID" --reserve "$RESERVE_ID" --release "$RELEASE_ID"
 
+### Pause a proved Templates preparation
+
+Use a refreshed project branch as the base so independent changes on main
+can continue. SW-7 and TM-2 must stay open before D1. A proved handoff still
+occupies a slot. To return that slot, keep the same author and candidate.
+Never apply this procedure to active, interrupted, uncertain or unproved work.
+
+1. Inspect the proved diff and clean checkout. Confirm the worker has exited.
+   Under the normal promotion checkpoint push only the exact proved commit to
+   its new task branch. Verify the remote head and retain the clone and journal.
+   Leave the project branch and task table unchanged.
+2. On the project board the orchestrator and then the original dispatcher
+   record the decisions below. Use STATUS then RELEASE, fresh message IDs and
+   the original run, task, route, base and packet digest. Address each other
+   using the bound UUIDs. Both replies point to RESERVE. Use these exact body
+   lines, replacing the placeholders, followed by the usual signatures.
+
+       Park proved preparation <full-head> on task/<project>/<row>. Keep task open and retain author.
+       Released preparation <full-head> after <STATUS-comment-URL>
+
+3. Read the Lead, lane and project through RELEASE. Use the original packet
+   and authority. The adapter verifies the recorded external release. It
+   cannot issue one or change task progress.
+
+       python3 -I -B "$D" park --role "$ROLE" --packet "$PACKET" \
+         --session "$SESSION" --pid "$PID" --generation "$GEN" \
+         --go "$GO_ID" --reserve "$RESERVE_ID" --stop "$STATUS_ID" --release "$RELEASE_ID" \
+         --seen "174=$LEAD_READ" "$LANE=$LANE_READ" "$BOARD=$RELEASE_ID"
+
+If verification fails, retain the charge and reconcile with the Lead. After
+success, the journal retains the proved head and release. No second launch.
+After D1, continue from that exact head with the same author under an amended
+grant and updated policy. Verify the complete card before ordinary settlement.
+
 ## If a reply or worker disappears
 
 Reopen journal first. Recover a proved head from the original directory. For
