@@ -312,6 +312,37 @@ class PreparationPackets(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(ValueError):
                     dev.packet(raw, "templates-dispatcher")
 
+    def test_started_tm2_can_prove_across_only_the_starter_split(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            git(root, "init", "-q", "-b", "main")
+            path = "dev/projects/declared-workspace-shapes/tasks.md"
+            pack = "**Task ids:** DS-1 to DS-12.\n\n" + HEADER + (
+                f"| DS-8 Build | N | — | files | tests | {DONE} |\n"
+                f"| R Review | S | DS-8 | files | tests | {HOLD} |\n"
+                "| DS-12 Both | N | R | files | tests | [ ] |\n")
+            base = commit(root, path, pack)
+            branch = "project/" + TM
+            git(root, "update-ref", "refs/remotes/origin/" + branch, base)
+            packet = dict(project=TM, row="TM-2", branch=branch, base=base, paths=["otto/templates.py"])
+            split = pack.replace("DS-12.", "DS-12 and DS-12a.").replace("Both", "Dev") + (
+                "| DS-12a Starter | N | R | files | tests | [ ] |\n")
+            for file, text, safe in ((path, split, True),
+                                     (path, split.replace("DS-8 Build", "DS-8 Changed"), False),
+                                     (path, split, True),
+                                     (f"dev/projects/{TM}/tasks.md", "changed", False)):
+                main = commit(root, file, text)
+                git(root, "update-ref", "refs/remotes/origin/main", main)
+                with patch.object(dev, "remote_refs", return_value={"main": main, branch: base}):
+                    args = (root, packet, "task/" + TM + "/TM-2")
+                    with self.assertRaises(ValueError):
+                        dev.current(*args)
+                    if safe:
+                        self.assertEqual(dev.current(*args, started=True), base)
+                    else:
+                        with self.assertRaises(ValueError):
+                            dev.current(*args, started=True)
+
     def test_project_base_must_have_current_preparation_packs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

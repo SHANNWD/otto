@@ -19,6 +19,7 @@ if __name__ == "__main__":
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
 from otto.dispatch_workers import Permit, dispatch_pass, inspect_handoffs, run_cli
 from otto.dispatch_workspace import _git
+from otto.templates import read_task_rows
 from scripts import otto_dev_trial as trial
 from scripts.dispatcher_guard import guard
 from scripts.lane_checkpoint import LANES
@@ -79,6 +80,22 @@ def remote_refs(coord, base, task_branch):
     return {k.removeprefix("refs/heads/"): v for v, k in map(str.split, refs.splitlines())}
 
 
+def _shapes_proof_inputs(text):
+    """Only the DS-12 split is independent of an already launched TM-2."""
+    rows = read_task_rows(text)
+    require(rows and all(r.well_formed for r in rows)
+            and len({r.task_id for r in rows}) == len(rows), "invalid Shapes pack")
+    ids = {r.task_id for r in rows}
+    require({"DS-8", "R", "DS-12"} <= ids, "missing Shapes inputs")
+    ignore = {r.line for r in rows if r.task_id in {"DS-12", "DS-12a"}}
+    # The task index gained a suffix when the starter became its own card.
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("**Task ids:**") and line.endswith(" and DS-12a."):
+            lines[i] = line.removesuffix(" and DS-12a.") + "."
+    return [line for n, line in enumerate(lines, 1) if n not in ignore]
+
+
 def current(coord, p, task_branch, *, started=False):
     base = p["branch"]
     tips = remote_refs(coord, base, task_branch)
@@ -96,8 +113,14 @@ def current(coord, p, task_branch, *, started=False):
                 and task_branch not in tips, "stale coordinator, moving base or existing task branch")
     packs = [f"dev/projects/{name}/tasks.md" for name in preparation_packs(p["project"], p["row"])]
     if packs:
-        require(not _git(coord, "diff", "--name-only", "HEAD", p["base"], "--", *packs),
-                "stale preparation task packs on author base")
+        changed = _git(coord, "diff", "--name-only", "HEAD", p["base"], "--", *packs)
+        if changed:
+            # Admission still needs full equality. Proof retains the original
+            # branch, packet and gate rows. eligible() rechecks live dependencies.
+            require(started and p["row"] == "TM-2" and changed == packs[1]
+                    and _shapes_proof_inputs(_git(coord, "show", "HEAD:" + changed))
+                    == _shapes_proof_inputs(_git(coord, "show", p["base"] + ":" + changed)),
+                    "stale preparation task packs on author base")
     for path in p["paths"]:
         require(_git(source, "ls-tree", p["base"], "--", path).split(" ", 1)[0]
                 in ("", "100644", "100755"), "expected exact ordinary file paths")
