@@ -301,11 +301,19 @@ def board_scope(p):
                     "overlap with held scope")
 
 
+# Local owner decision #134/7664728731: this TM-2 preparation executes on S.
+# Exact packets only: the original, and the amendment of Lead ruling
+# #133/7671482084 rebound at 0e96d57 (#134/7675208096). Any other digest stays X.
+_TM2_ON_S = {
+    "4b83bbf5aacb5a3633752f2af01658da8003db84a8224b6c930f6b081e83dc52",
+    "360a2a71434cf23adb91f84c53c14ca5c3b88ac88c07021bf0dbf18ebd02ca6f",
+}
+
+
 def author_binding(p, digest):
-    # Local owner decision #134/7664728731. Keep eligibility and reservation on X.
-    if (p["project"], p["row"], p["route"], digest) == (
-            "organisation-templates", "TM-2", "X",
-            "4b83bbf5aacb5a3633752f2af01658da8003db84a8224b6c930f6b081e83dc52"):
+    # Keep eligibility and reservation on X.
+    if (p["project"], p["row"], p["route"]) == ("organisation-templates", "TM-2", "X") \
+            and digest in _TM2_ON_S:
         return "S"
     return p["route"]
 

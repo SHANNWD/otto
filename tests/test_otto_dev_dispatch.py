@@ -452,3 +452,18 @@ class Check(unittest.TestCase):
             self.assert_park_refused()
         self.checkpoint.side_effect = ValueError("unread")
         self.assert_park_refused()
+
+
+class TM2AuthorBinding(unittest.TestCase):
+    def test_only_exact_approved_tm2_packets_execute_on_s(self):
+        tm2 = dict(project="organisation-templates", row="TM-2", route="X")
+        for digest in ("4b83bbf5aacb5a3633752f2af01658da8003db84a8224b6c930f6b081e83dc52",
+                       "360a2a71434cf23adb91f84c53c14ca5c3b88ac88c07021bf0dbf18ebd02ca6f"):
+            self.assertEqual(dev.author_binding(tm2, digest), "S")
+        approved = "360a2a71434cf23adb91f84c53c14ca5c3b88ac88c07021bf0dbf18ebd02ca6f"
+        for packet, digest in ((tm2, "0" * 64), (tm2, None),
+                               (dict(tm2, row="TM-3"), approved),
+                               (dict(tm2, project="software-development-template"), approved),
+                               (dict(tm2, route="N"), approved)):
+            with self.subTest(packet=packet, digest=digest):
+                self.assertEqual(dev.author_binding(packet, digest), packet["route"])
