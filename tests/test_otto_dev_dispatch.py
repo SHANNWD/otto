@@ -313,8 +313,10 @@ class PreparationPackets(unittest.TestCase):
               "templates/delivery/README.md",
               "dev/agent/start.md", "dev/releases/workspace-delivery/references/astrid-execution.md"]),
             ("organisation-templates", "TM-2", "X",
-             ["otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py"],
-             ["otto/templates.py.bak", "templates/starter/file", "guidance/start.md", "tests/test_other.py"]),
+             ["otto/templates.py", "otto/cli.py", "otto/config.py", "tests/test_tm2_catalogue.py",
+              "tests/test_starter_wheel.py"],
+             ["otto/templates.py.bak", "templates/starter/file", "guidance/start.md", "tests/test_other.py",
+              "tests/test_starter_wheel.py.bak", "tests/starter/test_starter_wheel.py"]),
         ):
             packet = dict(project=project, row=row, route=route, branch="main", base="a"*40,
                           tests=["test_example"], paths=allowed, prompt="Prepare.")
