@@ -68,6 +68,14 @@ without it. No credential is read. The clock is `DT6_CLOCK` or `DT6_CLOCK_FILE`.
 Every command ran with `--root` pointing at the disposable Marketing copy, except
 the setup commands. `<wheel>` is the wheel path above.
 
+**Precondition.** The copy must have had `otto --root <copy> skills build` run on it
+before the launch scenarios. Without it `otto check` fails before any launch with
+`skill-packages-current: generated skill packages are missing`, and the harness
+reports `check after launch` as its one failing assertion. The harness runs the build
+itself after its first restore. On an unbuilt copy, 15 of its 16 assertions passed and
+that one failed. On a built copy, all 16 passed.
+the setup commands. `<wheel>` is the wheel path above.
+
 | Command | Exit |
 | --- | --- |
 | `git clone https://github.com/banodoco/astrid-marketing.git <copy>` then `git checkout --detach ff9a810…` | 0 |

@@ -109,6 +109,9 @@ def set_hook(provider_name, hook):
 
 
 restore()
+# The workspace check refuses a copy whose generated skill packages are missing, so the
+# build runs once before the scenarios. restore() leaves generated output in place.
+run(sub="skills build")
 code, out = run("--dry-run")
 record("dry-run Friday", code == 0 and "dry-run" in out and "would post" in out
        and not (ROOT / ".dt6").exists(), f"exit {code}")
