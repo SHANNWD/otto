@@ -628,6 +628,29 @@ class PredecessorBinding(unittest.TestCase):
                 self.bind(self.OLD + "-abc|3", bad)
 
 
+class RouteOverrides(unittest.TestCase):
+    P = dict(project="organisation-templates", row="TM-2.1", route="X")
+
+    def test_override_changes_only_the_author_host(self):
+        cfg = {"route_overrides": {"organisation-templates:X": "S"}}
+        self.assertEqual(dev.author_binding(self.P, "d" * 64, cfg), "S")
+        self.assertEqual(dev.author_binding(dict(self.P, route="N"), "d" * 64, cfg), "N")
+        self.assertEqual(dev.author_binding(self.P, "d" * 64, {}), "X")
+        self.assertEqual(dev.author_binding(self.P, "d" * 64), "X")
+
+    def test_only_template_projects_and_known_routes(self):
+        for table in ({"task-dispatch-and-flow:X": "S"}, {"organisation-templates:X": "Q"},
+                      {"organisation-templates": "S"}, {"organisation-templates:X:Y": "S"}, ["x"]):
+            with self.subTest(table=table), self.assertRaisesRegex(ValueError, "invalid route overrides"):
+                dev.author_binding(self.P, "d" * 64, {"route_overrides": table})
+
+    def test_tm2_pinned_digests_unchanged(self):
+        p = dict(project="organisation-templates", row="TM-2", route="X")
+        digest = next(iter(dev._TM2_FRESH))
+        self.assertEqual(dev.author_binding(p, digest), "S")
+        self.assertEqual(dev.author_binding(p, "e" * 64), "X")
+
+
 class HostLimit(unittest.TestCase):
     def test_limit_from_one_to_six_only(self):
         go = dict(id=1, created_at="2026-12-13T18:30:00+00:00")

@@ -305,12 +305,29 @@ _TM2_RETAINED = "dea0d54dd9014f324fc19d1fa5730f316909546c"
 _TM2_FRESH = {"cbc2be8231b88bdbad586bff8c318a3be1f81811c7e3de16658aff29d8308a34"}
 
 
-def author_binding(p, digest):
+_OVERRIDABLE = {"organisation-templates", "software-development-template"}
+
+
+def route_overrides(cfg):
+    """Owner-approved execution routes per project and classification, from host.json.
+
+    Eligibility, reservation and the card's classification stay on the packet
+    route; only the author host changes. Absent means no override.
+    """
+    table = (cfg or {}).get("route_overrides", {})
+    require(type(table) is dict and all(
+        type(k) is str and type(v) is str and v in ("N", "S", "X")
+        and k.partition(":")[0] in _OVERRIDABLE and k.partition(":")[2] in ("N", "S", "X")
+        and k.count(":") == 1 for k, v in table.items()), "invalid route overrides")
+    return table
+
+
+def author_binding(p, digest, cfg=None):
     # Keep eligibility and reservation on X.
     if (p["project"], p["row"], p["route"]) == ("organisation-templates", "TM-2", "X") \
             and digest in _TM2_ON_S | _TM2_FRESH:
         return "S"
-    return p["route"]
+    return route_overrides(cfg).get(f'{p["project"]}:{p["route"]}', p["route"])
 
 
 def fresh_preparation(p, digest, task, rows):
@@ -365,7 +382,7 @@ def replacement_guard(cfg, p, go, reserve, digest=None):
         since = cfg["grants_after"]
     elif shapes_edit(p):
         since = "2026-12-13T03:13:26Z"
-    elif digest and author_binding(p, digest) != p["route"]:
+    elif digest and author_binding(p, digest, cfg) != p["route"]:
         since = "2026-12-13T02:54:45Z"
     else:
         since = "2026-12-13T02:16:22Z"
@@ -467,7 +484,7 @@ def execute(args, cfg, store, coord):
                 "retain the original preparation and author")
 
     verify(choice, grant, None)
-    env = author_environment(author_binding(p, digest))
+    env = author_environment(author_binding(p, digest, cfg))
     root.mkdir(mode=0o700)
     (root / "packet.json").write_bytes(raw)
     prompt = root / "prompt"
@@ -476,7 +493,7 @@ def execute(args, cfg, store, coord):
     prompt.write_text(instruction + "Otto dev author. Work only in this checkout on " + choice.task +
                       ". No push, publish, review, other worker, live post or production action. "
                       "Only change these files: " + json.dumps(p["paths"]) + "\n" + p["prompt"])
-    argv = author_command(author_binding(p, digest), now=datetime.now(timezone.utc), prompt_file=prompt)
+    argv = author_command(author_binding(p, digest, cfg), now=datetime.now(timezone.utc), prompt_file=prompt)
     _git(root, "init", "--bare", "--template=", "source")
     _git(grant.source, "fetch", "--no-tags", "--update-shallow", "--", str(source),
          f"{ref}:refs/heads/{p['branch']}")
@@ -538,12 +555,13 @@ def main():
         p, digest = packet(args.packet.read_bytes(), args.role)
         board_scope(p)
         require(p["row"] != "SW-7", "retain the original SW-7 author")
-        coord = Path(json.loads((HERE / "host.json").read_text())["root"]) / "otto"
+        live = json.loads((HERE / "host.json").read_text())
+        coord = Path(live["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
         check_shapes_order(coord, p)
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
-        author_environment(author_binding(p, digest))
-        author_command(author_binding(p, digest), now=datetime.now(timezone.utc))
+        author_environment(author_binding(p, digest, live))
+        author_command(author_binding(p, digest, live), now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
     cfg = json.loads((host / "host.json").read_text())
     root = Path(cfg["root"])

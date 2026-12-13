@@ -1,5 +1,6 @@
 """Private development authority filters use real task tables in disposable packs."""
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -111,9 +112,15 @@ class EligibilityTests(unittest.TestCase):
                     self.check(TM, "TM-2", "X")
         self.shapes(verdict=HOLD.replace(" 1/1", ""))
         self.assertIsNone(self.check(TM, "TM-2", "X"))
+        # Templates implementation no longer waits for D1 (Lead ruling
+        # #133/7679140637); declared dependencies still decide.
         for project, task in ((SW, "SW-2"), (TM, "TM-3")):
-            with self.assertRaisesRegex(ValueError, "D1"):
-                self.check(project, task, "X")
+            self.assertIsNone(self.check(project, task, "X"))
+        self.pack(TM, ("TM-1", "S", "—", DONE), ("RS1", "S", "TM-1", HOLD),
+                  ("RS1.1", "S", "RS1", DONE), ("RS1.2", "S", "RS1", DONE),
+                  ("TM-2", "X", "RS1", OPEN), ("TM-3", "X", "TM-2", OPEN), note=TM_OPT)
+        with self.assertRaisesRegex(ValueError, "unmet dependency TM-2"):
+            self.check(TM, "TM-3", "X")
 
     def test_preparation_rechecks_contracts_verdicts_and_all_repairs(self):
         self.shapes()
@@ -196,3 +203,40 @@ class EligibilityTests(unittest.TestCase):
         for row, route in (("TD-1a", "X"), ("TD-17", "N"), ("R", "S"), ("RS1", "S")):
             with self.assertRaises(ValueError):
                 self.check(TD, row, route)
+
+
+class ProjectBranchTasks(unittest.TestCase):
+    """Templates task tables are read at the remote project tip when it exists."""
+    setUp, pack, check = EligibilityTests.setUp, EligibilityTests.pack, EligibilityTests.check
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                       cwd=self.root, check=True, capture_output=True)
+
+    def test_project_branch_row_and_tick_are_read(self):
+        main_rows = (("TM-1", "S", "—", DONE), ("RS1", "S", "TM-1", HOLD), ("RS1.1", "S", "RS1", DONE),
+                     ("RS1.2", "S", "RS1", DONE), ("TM-2", "X", "RS1", OPEN))
+        self.pack(TM, *main_rows, note=TM_OPT)
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "main")
+        # No project ref yet: main is read, so TM-2.1 does not exist.
+        with self.assertRaisesRegex(ValueError, "expected an open task"):
+            self.check(TM, "TM-2.1", "X")
+        self.pack(TM, *main_rows[:4], ("TM-2", "X", "RS1", DONE), ("TM-2.1", "X", "TM-2", OPEN),
+                  ("TM-3", "X", "TM-2.1", OPEN), note=TM_OPT)
+        self.git("commit", "-qam", "project tick and repair row")
+        self.git("update-ref", "refs/remotes/origin/project/organisation-templates", "HEAD")
+        self.git("checkout", "-q", "HEAD~1", "--", ".")
+        self.assertIsNone(self.check(TM, "TM-2.1", "X"))
+        with self.assertRaisesRegex(ValueError, "unmet dependency TM-2.1"):
+            self.check(TM, "TM-3", "X")
+
+    def test_other_projects_still_read_main(self):
+        self.pack(TD, ("TD-3", "X", "—", OPEN))
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "main")
+        self.git("update-ref", f"refs/remotes/origin/project/{TD}", "HEAD")
+        self.pack(TD, ("TD-3", "X", "—", DONE), ("TD-4", "N", "TD-3", OPEN))
+        self.assertIsNone(self.check(TD, "TD-4", "N"))

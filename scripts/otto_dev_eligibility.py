@@ -5,6 +5,7 @@ dependencies, not the underlying proofs, board authority or active custody.
 """
 from pathlib import Path
 import re
+import subprocess
 
 from otto.dispatch_project import project_cards
 from otto.dispatch_types import Card
@@ -54,12 +55,31 @@ def check_preparation_paths(project, row, paths):
             raise ValueError("outside TM-2 preparation scope")
 
 
+def _branch_text(coord, project):
+    """Templates cards integrate on their project branch before main (Lead ruling
+    #133/7679140637), so their task table is read at the verified remote project
+    tip. Other projects, and a coordinator without that ref, read main."""
+    if project not in _CONTRACTS:
+        return None
+    ref = f"refs/remotes/origin/project/{project}"
+    run = lambda *a: subprocess.run(["git", "--no-optional-locks", *a], cwd=coord,
+                                    capture_output=True, text=True, timeout=20)
+    if run("rev-parse", "--verify", "--quiet", ref + "^{commit}").returncode:
+        return None
+    shown = run("show", f"{ref}:dev/projects/{project}/tasks.md")
+    if shown.returncode:
+        raise ValueError("missing development task pack on project branch")
+    return shown.stdout
+
+
 def _cards(coord, project, *, opt_in=None):
     path = coord / "dev" / "projects" / project / "tasks.md"
+    text = _branch_text(coord, project)
     try:
-        if path.resolve(strict=True) != coord.resolve() / path.relative_to(coord):
-            raise ValueError("unexpected task pack location")
-        text = path.read_text(encoding="utf-8")
+        if text is None:
+            if path.resolve(strict=True) != coord.resolve() / path.relative_to(coord):
+                raise ValueError("unexpected task pack location")
+            text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise ValueError("missing development task pack") from exc
 
@@ -138,9 +158,8 @@ def eligible(coord: Path, role: str, project: str, row: str, route: str, *,
         else:
             for dep in ("DS-8", "R", "R1.1", "R1.2", "R1.3", "R1.4"):
                 _require_closed(packs[_SHAPES], dep, row)
-    elif project in _CONTRACTS and row != _CONTRACTS[project] and not re.fullmatch(_FINDINGS["RS1"], row):
-        # The two preparation exceptions do not open any other release joins.
-        raise ValueError("template implementation requires D1 and verified release joins")
+    # Lead rulings #133/7679140637 and #134/7679292187 (13 Dec): Templates cards
+    # integrate on their project branch before D1; publication still waits.
 
     for ref in card.dependencies:
         dep = ref.split("/")[1]
