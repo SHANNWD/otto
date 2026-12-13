@@ -27,7 +27,7 @@ from urllib.parse import quote
 
 from . import __version__, markdown
 from .checks import Context, LINK
-from .config import Workspace, _path_reason, load_workspace, read_declaration
+from .config import OrganisationSelection, Workspace, _path_reason, load_workspace, read_declaration
 from .git import git_result
 from .ids import LocatedError, RecordRef, SourceLocation, identity_from_path
 from .records import Record, RecordBatch, _live_lines, _read_source, load_records
@@ -1070,6 +1070,66 @@ def create_project(workspace: Workspace, folder: str, *, template: str = "standa
     return target
 
 
+@dataclass(frozen=True)
+class OrganisationTemplate:
+    version: str
+    project_templates: tuple[str, ...]
+    starter_paths: tuple[str, ...]
+
+
+# Only the existing Foundation project workflow is ready for selection.
+# Record manifests are dependencies of a bundle, never organisation names.
+ORGANISATION_CATALOGUE = MappingProxyType({
+    "projects": OrganisationTemplate(
+        version="1",
+        project_templates=("standard", "loop"),
+        starter_paths=(
+            "projects/README.md", "agent/triage.md", ".github/ISSUE_TEMPLATE/intake.md",
+            "agent-tests/README.md", "agent-tests/golden-path.md",
+            "agent-tests/cases/start-here.md", "agent-tests/runs/TEMPLATE.md",
+        ),
+    ),
+})
+_STARTER_ROOT = Path(__file__).resolve().parent / "starter"
+_BASE_PATHS = (".gitignore", "otto.toml", "README.md", "agent/start.md",
+               "agent/stand-up.md", "gaps/templates/gap.md", "vision.md")
+_VISION_PATHS = (
+    ("subject.md", "vision/templates/subject.md"),
+    ("aspiration.md", "vision/templates/aspiration.md"),
+    ("pillars.md", "vision/pillars/README.md"),
+    ("principles.md", "vision/principles/README.md"),
+    ("gap.md", "gaps/templates/gap.md"),
+)
+
+
+def organisation_selection(name: str, *, package_root: Path = PACKAGE_ROOT,
+                           starter_root: Path = _STARTER_ROOT) -> OrganisationSelection:
+    """Resolve a shipped name and bind its resources independently of install location."""
+    entry = ORGANISATION_CATALOGUE.get(name)
+    if entry is None:
+        raise ValueError(f"unknown organisation template {name!r}; choose from {', '.join(ORGANISATION_CATALOGUE)}")
+    root = package_root.resolve()
+    starter = starter_root.resolve()
+    resources = {f"starter/{path}": starter / path for path in (*_BASE_PATHS, *entry.starter_paths)}
+    for path in ("guidance/stand-up.md", "guidance/operating-contract.md", "guidance/settings.md"):
+        resources[path] = root / path
+    for source, _ in _VISION_PATHS:
+        resources[f"templates/vision/{source}"] = root / "templates/vision" / source
+    for source in COMMON:
+        resources[f"templates/project/{source}"] = root / "templates/project" / source
+    for template in entry.project_templates:
+        manifest = load_manifest(root / "templates" / template / "template.toml",
+                                 root, root / "templates", owner_label="package root")
+        for path in (manifest.source, manifest.workstream, *(doc.source for doc in manifest.documents)):
+            resources[path.relative_to(root).as_posix()] = path
+    digest = hashlib.sha256()
+    for relative, path in sorted(resources.items()):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"missing or unsafe organisation resource: {relative}")
+        digest.update(relative.encode("utf-8") + b"\0" + hashlib.sha256(path.read_bytes()).digest())
+    return OrganisationSelection(name, entry.version, digest.hexdigest())
+
+
 _VISION_DECLARATIONS = """
 [kinds.pillar]
 name = "pillars"
@@ -1099,13 +1159,17 @@ def starter_files(*, vision: bool = True, package_root: Path = PACKAGE_ROOT,
     and declarations through F-3's preview/apply, not through this function's
     own state or an automatic action.
     """
-    if type(vision) is not bool:
-        raise ValueError("vision selection must be a boolean")
-    starter = (Path(__file__).resolve().parent / "starter" if starter_root is None
-               else Path(starter_root).resolve())
+    starter = _STARTER_ROOT if starter_root is None else Path(starter_root).resolve()
     files = {path.relative_to(starter).as_posix(): path.read_bytes()
              for path in sorted(starter.rglob("*"))
              if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc"}
+    _select_vision(files, vision, package_root, projects=True)
+    return MappingProxyType(files)
+
+
+def _select_vision(files: dict[str, bytes], vision: bool, package_root: Path, *, projects: bool) -> None:
+    if type(vision) is not bool:
+        raise ValueError("vision selection must be a boolean")
 
     def change(path: str, old: str, new: str) -> None:
         text = files[path].decode("utf-8")
@@ -1115,13 +1179,7 @@ def starter_files(*, vision: bool = True, package_root: Path = PACKAGE_ROOT,
 
     if vision:
         resources = Path(package_root).resolve() / "templates" / "vision"
-        for source, target in (
-            ("subject.md", "vision/templates/subject.md"),
-            ("aspiration.md", "vision/templates/aspiration.md"),
-            ("pillars.md", "vision/pillars/README.md"),
-            ("principles.md", "vision/principles/README.md"),
-            ("gap.md", "gaps/templates/gap.md"),
-        ):
+        for source, target in _VISION_PATHS:
             files[target] = (resources / source).read_bytes()
         files["vision.md"] += (
             "\n## Pillars and driving principles\n\n"
@@ -1135,10 +1193,12 @@ def starter_files(*, vision: bool = True, package_root: Path = PACKAGE_ROOT,
     else:
         del files["vision.md"]
         config = files["otto.toml"].decode("utf-8")
-        config, count = re.subn(r"(?ms)^\[kinds\.vision\]\n.*?(?=^\[)", "", config)
+        config, count = re.subn(r"(?ms)^\[kinds\.vision\]\n.*?(?=^\[|\Z)", "", config)
         if count != 1:
             raise ValueError("starter otto.toml: expected one vision declaration")
         files["otto.toml"] = config.encode("utf-8")
+        if not projects:
+            return
         change("README.md", "The [vision](vision.md) records where we are going. Use ", "Use ")
         change("agent/start.md", ", its [vision](../vision.md) and the project", " and the project")
         change("agent/start.md",
@@ -1150,7 +1210,58 @@ def starter_files(*, vision: bool = True, package_root: Path = PACKAGE_ROOT,
         change("agent-tests/cases/start-here.md",
                "Read the workspace README, then its vision and the relevant project.",
                "Read the workspace README and the relevant project.")
-    return MappingProxyType(files)
+
+
+def workspace_files(selection: OrganisationSelection | None, *, vision: bool = True) -> dict[str, bytes]:
+    """Project the Foundation resources for fresh creation only."""
+    paths = _BASE_PATHS
+    if selection:
+        paths += ORGANISATION_CATALOGUE[selection.name].starter_paths
+    files = {path: (_STARTER_ROOT / path).read_bytes() for path in paths}
+    _select_vision(files, vision, PACKAGE_ROOT, projects=selection is not None)
+    if selection:
+        files["otto.toml"] += (
+            f'\n[organisation]\nname = "{selection.name}"\nversion = "{selection.version}"\n'
+            f'sha256 = "{selection.sha256}"\n'
+        ).encode()
+        return files
+
+    # Leave only the direction declarations. The project front door, Now
+    # markers, intake and behavioural fixtures all assume a project pack.
+    config, count = re.subn(rb"(?ms)^\[kinds\.project\]\n.*?(?=^\[|\Z)", b"", files["otto.toml"])
+    if count != 1:
+        raise ValueError("starter otto.toml: expected one project declaration")
+    # As in a clean checkout, check still renders the skill sources and
+    # checks any existing output. Don't generate role packages on first use.
+    files["otto.toml"] = config + b"\n[check_policies.skill-packages-current]\nallow_missing_output = true\n"
+    direction = "Write the [vision](vision.md) and review its [summary](vision/summary.md). " if vision else ""
+    files["README.md"] = (
+        "# Workspace\n\n## Direction\n\n" + direction +
+        "Use the [gap template](gaps/templates/gap.md) to record obstacles.\n\n"
+        "Start with [the agent guide](agent/start.md) and the [stand-up interview](agent/stand-up.md). "
+        "Run `otto check` to verify the workspace. [otto-version.txt](otto-version.txt) records "
+        "the version used at creation. See [otto.toml](otto.toml) for the source pin, if available.\n\n"
+        "## Choosing a template\n\n"
+        "This workspace starts without an organisation template. See `otto new --help` for "
+        "installed choices. To inspect the project workflow later, run "
+        "`otto new example --template projects --preview` with an unused path. "
+        "Review the proposed declarations and files before adopting them. "
+        "Changing Otto versions leaves the choice with you.\n"
+    ).encode()
+    files["agent/start.md"] = b"""---
+description: Find the workspace direction, stand-up interview and common rules.
+skill: true
+---
+
+# Start here
+
+Read the [workspace README](../README.md), [declaration](../otto.toml) and
+[stand-up guide](stand-up.md). Use `otto guidance show otto:operating-contract`
+for authority, proof and handoff requirements and `otto guidance show otto:settings`
+for defaults. Inspect available guidance with `otto guidance list`.
+Reading guidance assigns no roles and gives no permission to start work.
+"""
+    return files
 
 
 def vision_summary_view(workspace: Workspace):
