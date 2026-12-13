@@ -15,7 +15,7 @@ It needs no file from astrid-dev. A fresh development workspace started from the
 
 **Estimate:** not given. The largest piece of the route; size it at SW-1.
 
-**Waiting on:** The SW-1 contract stage is complete. SW-7 can start after D1 under the accepted contract. SW-2 also needs its upstream joins. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
+**Waiting on:** The SW-1 contract stage is complete. SW-7 can prepare independently under the accepted contract. Integration requires D1. SW-2 also needs its upstream joins. See the [release joins](../../releases/organisations.md#joins-with-the-dispatch-mechanism).
 
 ## Outcome and scope
 
@@ -148,7 +148,7 @@ Any step that needs astrid-dev is a failure.
 
 1. **SW-1** cuts the contract to what both witnesses use.
 2. **RS1** reviews it.
-3. After D1, **SW-7** can use TM-1’s guidance placement. **SW-2** waits for TM-4, TM-5, declared workspace shapes R, DT-2, DT-3a/b/c and TD-3 on main. SW-3 to SW-6 follow their task dependencies.
+3. **SW-7** can use TM-1’s guidance placement before D1 after both contract reviews and repairs. **SW-2** waits for D1, TM-4, TM-5, declared workspace shapes R, DT-2, DT-3a/b/c and TD-3 on main. SW-3 to SW-6 follow their task dependencies.
 4. **SW-8** stages Otto dev’s adoption and proves the candidate.
 5. **R** evaluates it. T1 requires both projects’ final verdicts, qualification and the owner’s publication decision.
 6. After T1, record Otto dev’s live adoption. **SW-9** runs in astrid-dev’s own release and supplies HB-9’s handoff. **SW-10** can run independently on a supported HB-3 host.

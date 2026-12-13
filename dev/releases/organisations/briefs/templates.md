@@ -6,9 +6,9 @@
 
 **Status:** active
 
-**State:** The [project queues](#queue) record the TM-1 and SW-1 reviews and corrections. Implementation waits for D1 and the [release joins](../../organisations.md#joins-with-the-dispatch-mechanism). No consumer switch, new package or publication is authorized by this launch.
+**State:** The [project queues](#queue) record the TM-1 and SW-1 reviews and corrections. Prepare SW-7 first and TM-2 after Shapes R. Integration waits for D1 and the [release joins](../../organisations.md#joins-with-the-dispatch-mechanism). No consumer switch, new package or publication is authorized by this launch.
 
-**Go:** the owner's 11 December 2026 instruction to set up the lane with one dispatcher and one orchestrator, using local Codex Astra and Meta. This replaces the 5 December manager launch messages and opens the two read-only contracts. Keep the agreed review limits and owner decisions.
+**Go:** the owner's 11 December 2026 instruction to set up the lane with one dispatcher and one orchestrator, with the [current author routes](../references/astrid-execution.md#templates-local-dispatcher). The [13 December ruling](https://github.com/banodoco/otto/issues/174#issuecomment-7662586765) advances isolated preparation. Keep the agreed review limits and owner decisions.
 
 **Orchestrator:** `templates-orchestrator` on [#133](https://github.com/banodoco/otto/issues/133), accountable for both projects.
 
@@ -30,10 +30,15 @@ Otto dev rehearses adoption first (SW-8). After T1, record its authorized switch
 
 | Project | Starts when | Branch |
 | --- | --- | --- |
-| [Organisation templates](../../../projects/organisation-templates/plan.md) | TM-1, the contract, checked against shipped Foundation decisions or a Lead ruling. TM-2 needs D1 and shapes R. TM-3 also needs DS-2 on main. TM-7 waits for DS-9. | `project/organisation-templates` from main |
-| [Software development template](../../../projects/software-development-template/plan.md) | SW-1, the contract cut to what both witnesses use. After D1, SW-7 needs its RS1 and TM-1 placement. SW-2 needs its RS1, shapes R, TM-4, TM-5, DT-2, DT-3a/b/c and TD-3 on main. | `project/software-development-template` from main |
+| [Organisation templates](../../../projects/organisation-templates/plan.md) | TM-1, the contract, checked against shipped Foundation decisions or a Lead ruling. TM-2 preparation needs the repaired contract, DS-8 and resolved Shapes R including R1.3. TM-3 also needs DS-2 on main. TM-7 waits for DS-9. | `project/organisation-templates` from main |
+| [Software development template](../../../projects/software-development-template/plan.md) | SW-1, the contract cut to what both witnesses use. SW-7 preparation needs both contracts, their resolved RS1 rounds and TM-1 placement. SW-2 needs its RS1, shapes R, TM-4, TM-5, DT-2, DT-3a/b/c and TD-3 on main. | `project/software-development-template` from main |
 
-Follow the [release joins](../../organisations.md#joins-with-the-dispatch-mechanism) for each card. SW-7 can run alongside eligible TM work after D1. D2 governs dispatch adoption through TD-5b.
+Follow the [release joins](../../organisations.md#joins-with-the-dispatch-mechanism) for each card. Before D1 the dispatcher may reserve two disjoint candidates if custody and capacity permit. Give the first available slot to SW-7. Name exact files within these limits on the project board.
+
+- **SW-7** can change shared Markdown guidance, `templates/delivery/release.md`, `templates/delivery/lane.md` and `tests/test_sw7_guidance.py`. Exercise a quiet lane and an overdue dependency. Keep both bootstraps and live callers in place.
+- **TM-2** can change `otto/templates.py`, `otto/cli.py`, the selection reader in `otto/config.py` and `tests/test_tm2_catalogue.py`. Exercise empty and explicit selection in isolation. Leave starter files to DS-12 until ownership is reconciled.
+
+Keep the same card and author through completion. After D1, recheck joins, refresh the base and amend the grant for remaining files and installed proof. No early completion, integration, review or adoption. D2 governs dispatch adoption through TD-5b.
 
 ## Queue
 
@@ -45,7 +50,7 @@ The cards in each project's tasks table are the queue. Do not copy them here.
 
 Use [Amend an existing plan](../../../../guidance/workstreams/amend-plan.md) on the current source. After a change lands, address the Templates orchestrator once on [#133](https://github.com/banodoco/otto/issues/133) with the revision, affected IDs, changed waits and action due. At the next check-in reconcile the project branches and dispatcher view against main. Report remaining discrepancies, who can clear each and what can proceed. The Lead verifies the result. Keep [#134](https://github.com/banodoco/otto/issues/134) and [#135](https://github.com/banodoco/otto/issues/135) for their respective assignments.
 
-Before each grant, check the [difficulty reason](../../../../guidance/settings.md#default-execution-route), current holder, joins and allowed paths. Preserve existing routes until an authorised decision changes them. Before the first implementation grant verify D1 and the task’s own prerequisites against the installed controller. If it still admits contract work only, send the refusal to the Lead for a verified controller update. Never bypass it.
+Before each grant, check the [difficulty reason](../../../../guidance/settings.md#default-execution-route), current holder, joins and allowed paths. Preserve existing routes until an authorised decision changes them. Verify the task prerequisites and permitted scope against the installed controller. Require D1 except for the two isolated preparations above. If it still admits contract work only, send the refusal to the Lead for a verified controller update. Never bypass it.
 
 ## How it runs
 
@@ -57,7 +62,7 @@ Use the [local dispatcher procedure](../references/astrid-execution.md#templates
 | `templates-dispatcher` | :09 and :39 | Reconcile decisions, confirm custody, launch at most one author per card, verify the task and merged project heads, dispose of findings, integrate accepted work into its project and propose task progress on main. |
 | `otto-lead` | :52 | Resolve cross-lane collisions and merge qualified PRs to main. |
 
-At launch run both preflights. Start the two S contracts concurrently once each has GO. TM-1 writes only `dev/projects/organisation-templates/evidence/tm-1.md`. SW-1 writes only `dev/projects/software-development-template/evidence/sw-1.md`. Both inspect immutable inputs and record paths and commits, witnesses, exclusions and unresolved decisions. Do not change product code or consumer repositories. Resolve shared contract terminology at the join before dependent work.
+Reconcile both project branches against current main before GO. Retain the original contract evidence and spent review rounds. Preserve the existing holder on an interrupted attempt.
 
 Use the same author for corrections. On a repeat block, identify the policy, process or capability that caused it, correct it within delegated authority and test the failing example. Keep unrelated work moving. Before each GO and amendment [check the entire assignment](../../../../guidance/workstreams/packet-dispatch.md#check-the-assignment-before-dispatch). Report pushed, tested and landed heads separately. Check-ins continue through handoff or closure. Cancel only the relevant session's schedule when its role ends.
 
