@@ -144,7 +144,7 @@ def release_pair(job, args, board, reserve, packet_digest):
     orch, issuer = _ORCHESTRATORS[role]
     choice = job.choice
     task = choice.task.rsplit("/", 1)[1]
-    require(choice.repo == REPO and os.name == "posix", "unsupported handoff host or trial")
+    require(choice.repo in (REPO, trial.REPO) and os.name == "posix", "unsupported handoff host")
     stop, release = read_comment(args.stop), read_comment(args.release)
     original, reserved = _comment(reserve, board)
     stopped, when = _comment(stop, board)
@@ -207,11 +207,18 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
     stop, release = release_pair(job, args, board, reserve, packet_digest)
 
     def attempt(row):
-        return sha256(row["launch"].encode()).hexdigest()
+        # A never-launched attempt is named by its operation: its gate never opened.
+        return sha256((row["launch"] or "unlaunched:" + row["operation"]).encode()).hexdigest()
 
     def no_worker(row):
-        require(row["phase"] == "active" and not any(row[k] for k in
-                ("head", "reply", "integration", "recovery")), "retain work or proof")
+        require(not any(row[k] for k in ("head", "reply", "integration", "recovery")),
+                "retain work or proof")
+        if row["phase"] == "taken" and row["launch"] is None:
+            # take() prepared the workspace, but activate() refused, so the
+            # gate was never released and no instructions reached a worker.
+            confirm_statement(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
+            return stop["html_url"]
+        require(row["phase"] == "active", "retain work or proof")
         match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
         require(match, "unknown worker identity")
         confirm_statement(stop, f"Stopped empty attempt {attempt(row)}. No outstanding work or reply.")
@@ -310,16 +317,38 @@ _TM2_ON_S = {
 }
 
 
+# Lead ruling #134/7677259629: a fresh S author carries the retained TM-2
+# preparation forward at the current base. Only these exact packets, only
+# while the retained row stays closed at its original head.
+_TM2_RETAINED = "dea0d54dd9014f324fc19d1fa5730f316909546c"
+_TM2_FRESH = {"cbc2be8231b88bdbad586bff8c318a3be1f81811c7e3de16658aff29d8308a34"}
+
+
 def author_binding(p, digest):
     # Keep eligibility and reservation on X.
     if (p["project"], p["row"], p["route"]) == ("organisation-templates", "TM-2", "X") \
-            and digest in _TM2_ON_S:
+            and digest in _TM2_ON_S | _TM2_FRESH:
         return "S"
     return p["route"]
 
 
+def fresh_preparation(p, digest, task, rows):
+    """Admit one fresh TM-2 author beside the untouched retained preparation."""
+    if (p["project"], p["row"], p["route"]) != ("organisation-templates", "TM-2", "X") \
+            or digest not in _TM2_FRESH:
+        return False
+    prior = [r for r in rows if r["task"] == task]
+    return (len(prior) == 1 and prior[0]["phase"] == "closed"
+            and prior[0]["head"] == _TM2_RETAINED)
+
+
+MAX_AUTHORS = 6
+
+
 def replacement_guard(cfg, p, go, reserve, digest=None):
-    require(type(cfg.get("limit")) is int and cfg["limit"] == 1, "one usable slot only")
+    # Owner approval 13 Dec 18:20Z: up to 6 concurrent authors; the host file sets
+    # the live limit. The journal still refuses a shared task, branch or path.
+    require(type(cfg.get("limit")) is int and 1 <= cfg["limit"] <= MAX_AUTHORS, "host limit out of range")
     require(cfg.get("grants_after") == "2026-12-13T02:02:11Z", "unexpected epoch")
     board_scope(p)
     if p["row"] == "SW-7":
@@ -421,7 +450,9 @@ def execute(args, cfg, store, coord):
 
     require(args.operation == "launch", "unknown operation")
     if preparation_packs(p["project"], p["row"]):
-        require(not any(r["task"] == choice.task and r["head"] for r in inspect_handoffs(store)),
+        rows = inspect_handoffs(store)
+        require(not any(r["task"] == choice.task and r["head"] for r in rows)
+                or fresh_preparation(p, digest, choice.task, rows),
                 "retain the original preparation and author")
 
     verify(choice, grant, None)

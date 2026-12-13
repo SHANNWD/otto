@@ -262,6 +262,34 @@ class EmptyRetirement(_LocalFixture):
             self.execute()
         self.assertEqual(inspect_handoffs(self.store), (self.row,))
 
+    def test_never_launched_taken_row_retires_once(self):
+        import sqlite3
+        db = sqlite3.connect(self.args.state_dir / "author-handoffs.sqlite3")
+        with db:
+            db.execute("UPDATE worker_handoffs SET phase='taken', launch=NULL WHERE operation=?",
+                       (self.row["operation"],))
+        db.close()
+        row, = inspect_handoffs(self.store)
+        name = dev.sha256(("unlaunched:" + row["operation"]).encode()).hexdigest()
+        for ident in (3, 4):
+            post = self.posts[ident]
+            post["body"] = post["body"].replace(self.launch_digest, name)
+        out = self.execute()
+        self.assertEqual(out["retired"], row["operation"])
+        closed, = inspect_handoffs(self.store)
+        self.assertEqual(closed["phase"], "closed")
+        self.worker.assert_called_once()
+
+    def test_never_launched_row_with_work_is_retained(self):
+        import sqlite3
+        db = sqlite3.connect(self.args.state_dir / "author-handoffs.sqlite3")
+        with db:
+            db.execute("UPDATE worker_handoffs SET phase='taken', launch=NULL, head='abc' WHERE operation=?",
+                       (self.row["operation"],))
+        db.close()
+        with self.assertRaisesRegex(ValueError, "retain work or proof"):
+            self.execute()
+
     def test_maintenance_path_never_launches(self):
         with patch.object(dev.sys, "argv", ["dispatch", "launch", "--role", self.args.role,
                                            "--control", str(self.args.state_dir)]):
@@ -467,3 +495,51 @@ class TM2AuthorBinding(unittest.TestCase):
                                (dict(tm2, route="N"), approved)):
             with self.subTest(packet=packet, digest=digest):
                 self.assertEqual(dev.author_binding(packet, digest), packet["route"])
+
+
+class TM2FreshPreparation(unittest.TestCase):
+    TASK = "task:organisation-templates/TM-2"
+    DIGEST = "f" * 64
+
+    def rows(self, *rows):
+        return tuple(dict(task=self.TASK, phase=phase, head=head) for phase, head in rows)
+
+    def test_only_an_approved_digest_beside_the_closed_retained_row(self):
+        tm2 = dict(project="organisation-templates", row="TM-2", route="X")
+        retained = self.rows(("closed", dev._TM2_RETAINED))
+        with patch.object(dev, "_TM2_FRESH", {self.DIGEST}):
+            self.assertTrue(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
+            self.assertEqual(dev.author_binding(tm2, self.DIGEST), "S")
+            refused = (
+                (tm2, "0" * 64, retained),
+                (dict(tm2, row="TM-3"), self.DIGEST, retained),
+                (dict(tm2, route="S"), self.DIGEST, retained),
+                (tm2, self.DIGEST, self.rows(("proved", dev._TM2_RETAINED))),
+                (tm2, self.DIGEST, self.rows(("closed", "a" * 40))),
+                (tm2, self.DIGEST, self.rows(("closed", dev._TM2_RETAINED), ("closed", "b" * 40))),
+                (tm2, self.DIGEST, ()),
+            )
+            for packet, digest, rows in refused:
+                with self.subTest(packet=packet, digest=digest, rows=rows):
+                    self.assertFalse(dev.fresh_preparation(packet, digest, self.TASK, rows))
+        self.assertFalse(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
+
+
+class HostLimit(unittest.TestCase):
+    def test_limit_from_one_to_six_only(self):
+        go = dict(id=1, created_at="2026-12-13T18:30:00+00:00")
+        reserve = dict(id=2, created_at="2026-12-13T18:31:00+00:00")
+        packet = dict(project="agent-hosts-and-boards", row="HB-2e", route="N",
+                      paths=["otto/boards.py"])
+        for limit in (1, 3, 6):
+            cfg = dict(limit=limit, grants_after="2026-12-13T02:02:11Z")
+            with self.subTest(limit=limit):
+                dev.replacement_guard(cfg, packet, go, reserve)
+        for limit in (0, 7, "3", 2.0, None):
+            cfg = dict(limit=limit, grants_after="2026-12-13T02:02:11Z")
+            with self.subTest(limit=limit), self.assertRaises(Exception):
+                dev.replacement_guard(cfg, packet, go, reserve)
+
+    def test_shared_capacity_counts_every_unsettled_author(self):
+        rows = [dict(phase="active"), dict(phase="proved"), dict(phase="closed")]
+        self.assertEqual(dev.shared_capacity(3, rows), {"limit": 3, "occupied": 2, "available": 1})
