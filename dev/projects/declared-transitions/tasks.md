@@ -8,7 +8,7 @@
 
 **Test inventory:**
 - Otto: `tests/test_transitions*.py`, `tests/test_effects.py`, `tests/test_config.py`, `tests/test_cli.py`, `tests/test_pipelines.py`, `tests/test_checks.py`, `tests/test_starter*.py`, `tests/test_agent_tests.py`.
-- astrid-dev: `scripts/test_dev_transitions.py` (25 tests at `04016c34`; 137 at `6ca8dd6b` on 7 December, after `task accept`, `task release` and the deployer commands were added; its behavioural assertions are frozen by outcome at the dispatch SHA), `scripts/test_board_health.py` and `scripts/test_agent_tests.py`, plus `scripts/astrid_dev.py check`.
+- astrid-dev: `scripts/test_dev_transitions.py` (25 tests at `04016c34`; 137 at `6ca8dd6b` on 7 December, after `task accept`, `task release` and the dispatcher commands were added; its behavioural assertions are frozen by outcome at the dispatch SHA), `scripts/test_board_health.py` and `scripts/test_agent_tests.py`, plus `scripts/astrid_dev.py check`.
 - Astrid Marketing: `otto check` in CI.
 
 Re-check every path against the code at dispatch.
