@@ -33,6 +33,47 @@ that evidence before replacing the grant. Keep both receipts. For an
 uncertain send or existing journal row follow the recovery procedure below.
 Never make an empty journal into evidence about an earlier host.
 
+## Recover a lane without waiting for the Lead
+
+The orchestrator owns this procedure for its lane. At each check-in compare
+the last GO, reservation, worker, proof and reply against the same task and
+head. Check the actual dispatcher process, its next scheduled pass and the
+shared journal. A GO alone is waiting work. If the recipient missed a pass,
+send the specific board link to the verified session and confirm it acted.
+Keep working other rows. A capacity wait only delays a new author start.
+
+Use the current installed guard even if the normal status command reports a
+missing dispatcher. Run from the original session directory on its host.
+
+    GUARD="$CONTROL/otto-current/scripts/dispatcher_guard.py"
+    "$PYTHON" -I -B "$GUARD" status "$ROLE" --state-dir "$CONTROL"
+
+* **Present and matched.** Reconcile pending work with that dispatcher.
+  Silence, elapsed time or missing terminal metadata cannot transfer custody.
+  Never interrupt a running worker to recover its dispatcher.
+* **Exited.** Verify the process and session are both absent. Record a
+  handoff on the lane board with the old generation, outstanding work,
+  journal evidence, preserved charges and next action. Use the returned
+  session and generation, the handoff URL and the original launcher
+  environment. In a durable terminal run the following command once.
+
+      "$PYTHON" -I -B "$GUARD" resume "$ROLE" --state-dir "$CONTROL" \
+        --session "$SESSION" --generation "$GEN" --handoff "$HANDOFF"
+
+  Confirm the new PID, matching session, next generation, schedule and
+  actual background preflight. The resumed dispatcher reconciles any existing
+  reservation before new work. Resuming the dispatcher never retries an author.
+  If another parent won the race, read status again and follow the winner.
+* **Unknown identity, missing journal, or conflicting evidence.** Preserve
+  the assignment, workspace and charge. Escalate that specific conflict to
+  the Lead. Never bind a new session or create a registry as a repair.
+
+For each intervention report the evidence, what changed, who now owns the
+next step and the condition for checking it. When a repeated failure comes
+from a rule or tool, fix it in the lane or identify the shared change needed.
+The dispatcher still owns every reservation. Keep review limits, model
+decisions and consumer authority intact.
+
 ## At every slot
 
 Use the Lead's designated coordinator and sibling control directory. Run this
@@ -316,6 +357,11 @@ against the wheel before use.
    reviewed assignment including the current contract and behavior. Run
    packet preflight again **in the actual launcher before RESERVE**. A six-file
    comparison informs a fresh assignment but never replaces exact tip equality.
+   Under the [input decision](https://github.com/banodoco/otto/issues/175#issuecomment-7664878124),
+   the pair can refresh compatible edits without waiting for another Lead
+   decision. Record changed behavior and the tests that protect it. Preserve
+   the role refusal that names the recorded identities and run its regression
+   test as part of acceptance. Escalate a conflict with scope or the contract.
    If main moves before activation, reconcile the original
    reservation before preparing a new packet. Do not retry a launch.
 3. The known baseline on Astrid 34d2de3 fails before the task-accept test
