@@ -8,7 +8,10 @@ The [SW-1 contract](evidence/sw-1.md) establishes the initial boundaries. Before
 
 **SW-2 acceptance:** Demonstrate installed project and lane selection on the original rows. A fresh clone without authority can inspect work but cannot claim it. See [what a fresh clone inherits](plan.md#what-a-fresh-clone-inherits).
 
-**Critical path:** SW-1 → RS1 → SW-2 → SW-3 → {SW-5, SW-6} → SW-8 → R → T1 → {SW-9, SW-10}. SW-4 follows SW-2. After D1, SW-7 can proceed alongside the template mechanism using TM-1's placement. SW-2 also requires TM-4 and TM-5, declared workspace shapes R, DT-2, DT-3a/b/c and TD-3 on main. SW-4, SW-5, SW-6 and SW-7 join at SW-8. SW-11 follows SW-10 when the owner names the workspace.
+**Critical path:** SW-1 → RS1 → SW-2 → SW-3 → {SW-5, SW-6} → SW-8 → R → T1 → {SW-9, SW-10}. SW-4 follows SW-2. SW-2 requires D1, TM-4 and TM-5, declared workspace shapes R, DT-2, DT-3a/b/c and TD-3 on main. SW-4, SW-5, SW-6 and SW-7 join at SW-8. SW-11 follows SW-10 when the owner names the workspace.
+
+SW-7 permits isolated preparation before D1.
+Use TM-1 placement after both contracts, reviews and repairs. Follow the [early file limits](../../releases/organisations/briefs/templates.md#projects-and-order). Keep both bootstraps and callers until D1 and proven handoff. Require full proof before closing SW-7.
 
 **Test inventory:**
 - Otto's transition, check, effect and contribution tests;

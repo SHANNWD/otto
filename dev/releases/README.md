@@ -11,7 +11,7 @@ The owner set this order on 8 December 2026, superseding 6 December. The stages 
 | 1 · [Workspace delivery](workspace-delivery.md) | **Closed.** M2 shipped as Otto v0.4.0. RD-7 landed and final qualification passed. | [Delivery lane](workspace-delivery/briefs/workspace-delivery.md) · [#56](https://github.com/banodoco/otto/issues/56) |
 | 2 · [Dispatch mechanism](dispatch-mechanism.md) | **Active.** Two lanes work in parallel on guarded commands, reliable boards and task custody. Prove the first Astrid command family can switch safely. | [Transitions and dispatch](dispatch-mechanism/briefs/transitions-and-dispatch.md) · [#175](https://github.com/banodoco/otto/issues/175) and [Boards and hosts](dispatch-mechanism/briefs/boards-and-hosts.md) · [#176](https://github.com/banodoco/otto/issues/176) |
 | 3 · [astrid-dev adoption](../projects/astrid-dev-adoption/plan.md) | **Inside Astrid releases from Release 18.** Foundation and contribution work can proceed while Otto prepares later packages. Each command family has its own switch. | Astrid's own PRs and [family adoption decision #168](https://github.com/banodoco/otto/issues/168) |
-| 4 · [Organisations from Otto](organisations.md) | **Contracts prepared.** TM-1 and SW-1 ran in parallel. Both review rounds are recorded and the two TM findings repaired. Implementation waits for D1 and the [required work on main](organisations.md#joins-with-the-dispatch-mechanism). | [Templates lane](organisations/briefs/templates.md) · [#133](https://github.com/banodoco/otto/issues/133) |
+| 4 · [Organisations from Otto](organisations.md) | **Contracts prepared.** TM-1 and SW-1 ran in parallel. Both review rounds are recorded and the two TM findings repaired. Prepare SW-7 independently and TM-2 after Shapes R. Integration waits for D1 and the [required work on main](organisations.md#joins-with-the-dispatch-mechanism). | [Templates lane](organisations/briefs/templates.md) · [#133](https://github.com/banodoco/otto/issues/133) |
 
 [Validation](../projects/change-aware-validation/tasks.md) retains CI-5S and CI-5T in its backlog. [Software development](../projects/software-development-template/tasks.md) owns the remaining guidance and Otto dev transfer in SW-7 and SW-8.
 
@@ -24,7 +24,13 @@ flowchart TD
     core["Transitions, boards and shapes reviewed"] --> D1["D1 · Shared commands and records"]
     dispatch["Dispatch reviewed and proved in Otto dev"] --> D2["D2 · Task dispatch"]
     D2 --> TD5b["TD-5b · Astrid dispatch families"]
-    D1 --> shared["Template inheritance and guidance"]
+    contracts["Template contracts and repairs"] --> SW7["SW-7 · Prepare guidance"]
+    contracts --> TM2["TM-2 · Prepare catalogue"]
+    shapesR["Shapes R resolved"] --> TM2
+    shapesR --> core
+    D1 --> shared["Template integration and inheritance"]
+    SW7 --> shared
+    TM2 --> shared
     custody["TD-3 custody on main"] --> software["SW-8 · Stage Otto dev"]
     shared --> software
     D1 --> shapes["DS-9 · Marketing adopts shapes"]
@@ -40,7 +46,7 @@ flowchart TD
 ```
 
 - **[D1 and D2](dispatch-mechanism.md#package-milestones) have distinct proofs.** D1 needs final reviews for declared transitions, agent hosts and boards, and declared workspace shapes. D2 needs the integrated dispatch review followed by TD-5a in Otto dev. Both lanes build on the [shared work landed on main](dispatch-mechanism.md#joins-between-lanes).
-- **[Software work](../projects/software-development-template/tasks.md) can overlap D2 preparation.** After D1, SW-7 guidance can proceed alongside the template mechanism. SW-2 needs both inheritance and generated guidance (TM-4 and TM-5), the shapes review, DT-2, DT-3a/b/c and TD-3 on main. Verify each selected capability in the installed package. The [programmatic dispatcher draft #304](https://github.com/banodoco/otto/pull/304) is a separate proposal.
+- **[Software work](../projects/software-development-template/tasks.md) can overlap D2 preparation.** SW-7 guidance and TM-2 catalogue preparation can overlap before D1 under the [lane conditions](organisations/briefs/templates.md#projects-and-order). SW-2 needs both inheritance and generated guidance (TM-4 and TM-5), the shapes review, DT-2, DT-3a/b/c and TD-3 on main. Verify each selected capability in the installed package. The [programmatic dispatcher draft #304](https://github.com/banodoco/otto/pull/304) is a separate proposal.
 - **[T1](organisations.md#package-milestones) needs both candidate rehearsals and both final reviews.** The Marketing owner first adopts the released shapes through [DS-9](../projects/declared-workspace-shapes/tasks.md). [TM-7](../projects/organisation-templates/tasks.md) then stages the template on a disposable copy. SW-8 rehearses Otto dev without its delivery adapter. Only the later fresh Marketing rehearsal (TM-8) is first to slip under the [release priorities](organisations.md#cut-line).
 
 ## Consumer decisions
@@ -56,6 +62,6 @@ flowchart TD
 
 ## Coordination
 
-The owner starts releases and decides changes to release scope. Follow the [development routing decision](https://github.com/banodoco/otto/issues/174#issuecomment-7652424641) and [installed handoff](https://github.com/banodoco/otto/issues/174#issuecomment-7652672524) for fresh ordinary author assignments. The host trial does not qualify D2 or change review budgets. The Lead can reorder work within scope. The 9 December limit of six concurrent ChatGPT sessions applies across Otto and Astrid, with staggered slots. The dispatch lanes' launch records are [#186](https://github.com/banodoco/otto/pull/186) and [#187](https://github.com/banodoco/otto/pull/187).
+The owner starts releases and decides changes to release scope. Follow the [development routing decision](https://github.com/banodoco/otto/issues/174#issuecomment-7662313857) and verify the installed controller and custody for fresh ordinary author assignments. The host trial does not qualify D2 or change review budgets. The Lead can reorder work within scope. The 9 December limit of six concurrent ChatGPT sessions applies across Otto and Astrid, with staggered slots. The dispatch lanes' launch records are [#186](https://github.com/banodoco/otto/pull/186) and [#187](https://github.com/banodoco/otto/pull/187).
 
 Start with the release master, then its lane brief and the [project pack](../projects/README.md). Task progress lives in each project's `tasks.md`. This index maps the sequence. Release records use lowercase slug filenames. Keep only lane briefs in `briefs/` and supporting material in `references/` or `evidence/`.

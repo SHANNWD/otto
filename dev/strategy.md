@@ -13,7 +13,7 @@
 | 3 · Prove a second team can use it | A clean installation runs a full cycle. Astrid adopts the agreed release and lane workflow through its own release. | A fresh team upgrades without losing a setting. Astrid demonstrates an ordinary and carried task, refusal and rollback. Compare the [adoption rows](projects/software-development-template/tasks.md) separately from each [command family](releases/dispatch-mechanism.md#adoption). |
 | 4 · Prove a team can own the whole process | [Independent organisation templates](projects/independent-organisation-templates/plan.md) proposes local authorship and a self-contained fork using the same loader. | A different team runs without the donor workflow, including after an engine update. This is queued outside the current releases. Outside distribution stays deferred under the [release order](releases/README.md#release-order). |
 
-These are priorities. Work can overlap whenever its recorded prerequisites permit. The schedule uses observable milestones. No calendar date, new launch or package version follows from a priority.
+Work can overlap whenever its recorded prerequisites permit. The [Templates joins](releases/organisations.md#joins-with-the-dispatch-mechanism) let guidance and catalogue work start on isolated candidates before D1 while keeping integration and qualification behind it. The schedule uses observable milestones. No calendar date, new launch or package version follows from a priority.
 
 ## What a team gets to choose
 

@@ -4,7 +4,7 @@
 
 **Status:** active
 
-**State:** Templates is active under the [dispatcher launch](organisations/briefs/templates.md#launch). The project queues record contract reviews and corrections. Implementation waits for the dispatch mechanism's D1 package and the applicable [joins](#joins-with-the-dispatch-mechanism).
+**State:** Templates is active under the [dispatcher launch](organisations/briefs/templates.md#launch). The project queues record contract reviews and corrections. Prepare SW-7 independently and TM-2 after Shapes R. Integration waits for D1 and the applicable [joins](#joins-with-the-dispatch-mechanism).
 
 **Owner:** POM
 
@@ -43,14 +43,16 @@ Deferred, in no release (owner, 8 December 2026): [workspace management](../proj
 
 | Lane | Projects, in order | Brief | Board | Orchestrator |
 | --- | --- | --- | --- | --- |
-| templates | organisation templates → software development template | [briefs/templates.md](organisations/briefs/templates.md) | [#133](https://github.com/banodoco/otto/issues/133) | `templates-orchestrator` with `templates-dispatcher` |
+| templates | organisation templates and software development template | [briefs/templates.md](organisations/briefs/templates.md) | [#133](https://github.com/banodoco/otto/issues/133) | `templates-orchestrator` with `templates-dispatcher` |
 | Lead | — | this page | [#174](https://github.com/banodoco/otto/issues/174) | `otto-lead` |
 
 **One lane:** the two projects build on each other: the software template is a template. The mechanism they build on is the [dispatch mechanism](dispatch-mechanism.md) release.
 
 ## Joins with the dispatch mechanism
 
-After D1, build on slices that have landed on Otto main. The shapes review applies where the project packs specify it. SW-7 can proceed after its RS1 using TM-1's guidance placement while TM implementation runs. SW-2 also requires TM-4 and TM-5. D2 is the separate dispatch publication for TD-5b. Templates can progress alongside it. Verify the capabilities in each installed pin before relying on them.
+The [13 December sequencing decision](https://github.com/banodoco/otto/issues/174#issuecomment-7662586765) permits two isolated candidates before D1. SW-7 needs the SW-1 contract, TM-1 placement and both RS1 dispositions with all repairs closed. M2 already supplied the delivery templates. TM-2 needs the corrected TM-1 contract, resolved RS1, DS-8 and resolved Shapes R on main. A checked HOLD consumes a round. Close its findings, including R1.3, before proceeding.
+
+Use the [lane boundaries](organisations/briefs/templates.md#projects-and-order) and separate grants. Keep both cards open and both candidates out of main until D1. Then refresh each against current main, check path ownership again and prove the full card on the exact head before integration. Keep qualification, publication and adoption in their existing order. All other implementation waits for D1 and its own joins. SW-2 also requires TM-4 and TM-5. D2 is the separate dispatch publication for TD-5b. Templates can progress alongside it. Verify the capabilities in each installed pin before relying on them.
 
 | Required slice on main or consumer adoption | Consumer | What it unblocks |
 | --- | --- | --- |
@@ -60,7 +62,7 @@ After D1, build on slices that have landed on Otto main. The shapes review appli
 | Task dispatch and flow TD-3 | Software development template SW-2 | Custody: claim, accept and release |
 | Agent hosts and boards HB-3 | Software development template SW-10 | The clean-room rehearsal on a supported host |
 
-The [Templates lane](organisations/briefs/templates.md#changing-a-plan) rehearses plan changes without widening a grant. TM-5 supplies direct navigation. SW-7 prepares the role guidance independently after D1. SW-8 proves the combined behaviour in Otto dev before T1 and SW-10 checks installed discovery after T1. The [strategy](../strategy.md#keep-plans-usable-as-work-changes) explains the division of responsibility.
+The [Templates lane](organisations/briefs/templates.md#changing-a-plan) rehearses plan changes without widening a grant. TM-5 supplies direct navigation. SW-7 prepares the role guidance independently. SW-8 proves the combined behaviour in Otto dev before T1 and SW-10 checks installed discovery after T1. The [strategy](../strategy.md#keep-plans-usable-as-work-changes) explains the division of responsibility.
 
 ## Cut line
 
