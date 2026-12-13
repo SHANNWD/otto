@@ -383,7 +383,7 @@ def main():
         args.action = "check"
         args.pid, args.session, args.generation = (binding[k] for k in ("pid", "session", "generation"))
         guard(args)
-        return {**observe(coord, args.role), "binding": binding, "revision": cfg["revision"],
+        return {**observe(coord, args.role, handoffs=rows), "binding": binding, "revision": cfg["revision"],
                 "shared_unsettled": [r for r in rows if r["phase"] != "closed"]}
     require((args.state_dir / "otto-current").resolve(strict=True) == host, "superseded bridge")
     args.action = "check"
