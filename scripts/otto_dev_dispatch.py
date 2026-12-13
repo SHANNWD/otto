@@ -163,6 +163,25 @@ def landed_on_branch(coord, p, head, body):
     require(card is not None and card.progress_closed, "card not ticked on the project branch")
 
 
+def reprove(job, agent, args, store, choice):
+    """Retry the identical proof of an exited author whose adapter proof failed
+    (#134/7682542653). Same head, reply, paths and proof command; no new author."""
+    row, = [r for r in inspect_handoffs(store) if r["operation"] == choice.grant]
+    require(row["phase"] == "testing" and row["head"] and row["reply"] and not row["integration"],
+            "no interrupted proof to retry")
+    match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
+    require(match, "unknown worker identity")
+    try:
+        os.kill(int(match[1]), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise ValueError("worker PID present, retain custody")
+    job.reconcile(agent, observe_stopped=lambda r: f"reprove-{args.reserve}-pid-{match[1]}-exited")
+    proof = job.prove(agent, row["head"], row["reply"])
+    return dict(reproved=choice.task, head=proof.head)
+
+
 def checkpoint(coord, args, p, *, operation="launch"):
     # Run this controller's own checkpoint, not the coordinator's copy on main:
     # the coordinator only supplies the fetched refs (#134/7681381413).
@@ -486,6 +505,9 @@ def execute(args, cfg, store, coord):
         return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "park":
         return park_preparation(job, agent, args, coord, board, authority(), digest, p)
+    if args.operation == "reprove":
+        authority()
+        return reprove(job, agent, args, store, choice)
     if args.operation == "settle":
         reserve = authority()
         event = read_comment(args.release)
@@ -574,7 +596,7 @@ def shared_capacity(limit, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park"))
+    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park", "reprove"))
     parser.add_argument("--role", required=True, choices=LANES)
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--session")

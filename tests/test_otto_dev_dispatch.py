@@ -749,3 +749,35 @@ class TemplatesLandedOnBranch(unittest.TestCase):
         self.tick.return_value = {"TM-2": Namespace(progress_closed=False)}
         with self.assertRaisesRegex(ValueError, "not ticked"):
             self.check(self.stale, f"Landed {self.landed}")
+
+
+class Reprove(unittest.TestCase):
+    def setUp(self):
+        self.job = Namespace(reconcile=unittest.mock.Mock(),
+                             prove=unittest.mock.Mock(return_value=Namespace(head="h" * 40)))
+        self.args = Namespace(reserve=42)
+        self.choice = Namespace(grant="go-1", task="t/TM-2.1")
+        self.row = dict(operation="go-1", phase="testing", head="h" * 40, reply="local-42-h",
+                        integration=None, launch="agent-pid-999999")
+
+    def run_with(self, row):
+        with patch.object(dev, "inspect_handoffs", return_value=[row]):
+            return dev.reprove(self.job, "agent", self.args, None, self.choice)
+
+    def test_retries_identical_proof_after_the_author_exits(self):
+        with patch.object(dev.os, "kill", side_effect=ProcessLookupError):
+            self.assertEqual(self.run_with(self.row), dict(reproved="t/TM-2.1", head="h" * 40))
+        stopped = self.job.reconcile.call_args.kwargs["observe_stopped"](self.row)
+        self.assertEqual(stopped, "reprove-42-pid-999999-exited")
+        self.job.prove.assert_called_once_with("agent", "h" * 40, "local-42-h")
+
+    def test_refusals(self):
+        with patch.object(dev.os, "kill", return_value=None), \
+                self.assertRaisesRegex(ValueError, "worker PID present"):
+            self.run_with(self.row)
+        for change, reason in ((dict(phase="active"), "no interrupted proof"),
+                               (dict(integration="{}"), "no interrupted proof"),
+                               (dict(launch="other-pid-1"), "unknown worker")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                self.run_with(dict(self.row, **change))
+        self.job.reconcile.assert_not_called()
