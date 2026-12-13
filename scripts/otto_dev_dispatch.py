@@ -249,23 +249,13 @@ def retire_empty(job, agent, args, coord, board, reserve, packet_digest):
     return dict(retired=choice.grant, task=choice.task, release=release["html_url"])
 
 
-# Temporary restriction only for a separately authorized replacement host.
-# TD-5a remains charged. Its writes are excluded, including case aliases.
-_HELD_PATHS = (
-    'tests/fixtures/task_dispatch/td-5a',
-    'tests/test_dispatch_dev_adoption.py',
-    'dev/delivery.py',
-    'dev/otto.toml',
-    'dev/projects/task-dispatch-and-flow/evidence/td-5a.md',
-    'dev/transitions/dispatch/manifest.toml',
-    'dev/transitions/task-accept.toml',
-    'dev/transitions/task-claim.toml',
-    'dev/transitions/task-release.toml',
-)
+# Lead ruling #174 (11:22Z, 13 Dec) released TD-5a's retained charge and the
+# journal holds no TD-5a row, so its row and paths are no longer held here.
+# The journal still refuses a shared task, branch or overlapping path.
 
 
 def shapes_edit(p):
-    # #176/7664966478 orders this single file before the still-held TD-5a.
+    # #176/7664966478 ordered this single file before TD-5a (DS-12 is merged).
     return (p["project"], p["row"], p["route"], p["paths"]) == (
         "declared-workspace-shapes", "DS-12", "N", ["dev/otto.toml"])
 
@@ -293,19 +283,10 @@ def check_shapes_delta(root, base, head):
 
 
 def board_scope(p):
-    require(p["row"].casefold() != "td-5a", "original attempt still held")
     if p["row"].casefold() == "dt-5" or "trial" in p:
         require(p["row"] == "DT-5" and p.get("trial") == trial.TRIAL,
                 "only the fresh approved private trial")
     require(p["row"] != "DT-6", "consumer live post needs a separate owner decision")
-    if shapes_edit(p):
-        return
-    for f in p["paths"]:
-        path = Path(f.casefold())
-        for held in _HELD_PATHS:
-            protected = Path(held.casefold())
-            require(path != protected and protected not in path.parents and path not in protected.parents,
-                    "overlap with held scope")
 
 
 # Local owner decision #134/7664728731: this TM-2 preparation executes on S.

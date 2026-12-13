@@ -525,6 +525,40 @@ class TM2FreshPreparation(unittest.TestCase):
         self.assertFalse(dev.fresh_preparation(tm2, self.DIGEST, self.TASK, retained))
 
 
+class TD5aReleased(unittest.TestCase):
+    PATHS = [
+        "tests/fixtures/task_dispatch/td-5a/case.json",
+        "tests/test_dispatch_dev_adoption.py",
+        "dev/delivery.py",
+        "dev/otto.toml",
+        "dev/projects/task-dispatch-and-flow/evidence/td-5a.md",
+        "dev/transitions/dispatch/manifest.toml",
+        "dev/transitions/task-accept.toml",
+        "dev/transitions/task-claim.toml",
+        "dev/transitions/task-release.toml",
+    ]
+
+    def test_released_td5a_packet_passes_board_scope(self):
+        dev.board_scope(dict(project="task-dispatch-and-flow", row="TD-5a", route="N", paths=self.PATHS))
+
+    def test_other_rows_may_write_former_td5a_paths(self):
+        dev.board_scope(dict(project="agent-hosts-and-boards", row="HB-2e", route="N",
+                             paths=["dev/transitions/task-claim.toml"]))
+
+    def test_remaining_board_rules_hold(self):
+        with self.assertRaisesRegex(ValueError, "separate owner decision"):
+            dev.board_scope(dict(project="declared-transitions", row="DT-6", route="N", paths=["x"]))
+        with self.assertRaisesRegex(ValueError, "fresh approved private trial"):
+            dev.board_scope(dict(project="declared-transitions", row="dt-5", route="N", paths=["x"]))
+
+    def test_td5a_guarded_under_replacement(self):
+        go = dict(id=1, created_at="2026-12-13T20:00:00+00:00")
+        reserve = dict(id=2, created_at="2026-12-13T20:01:00+00:00")
+        cfg = dict(limit=6, grants_after="2026-12-13T02:02:11Z")
+        dev.replacement_guard(cfg, dict(project="task-dispatch-and-flow", row="TD-5a", route="N",
+                                        paths=self.PATHS), go, reserve)
+
+
 class HostLimit(unittest.TestCase):
     def test_limit_from_one_to_six_only(self):
         go = dict(id=1, created_at="2026-12-13T18:30:00+00:00")
