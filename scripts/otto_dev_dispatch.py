@@ -314,7 +314,7 @@ _TM2_ON_S = {
 # preparation forward at the current base. Only these exact packets, only
 # while the retained row stays closed at its original head.
 _TM2_RETAINED = "dea0d54dd9014f324fc19d1fa5730f316909546c"
-_TM2_FRESH = set()
+_TM2_FRESH = {"cbc2be8231b88bdbad586bff8c318a3be1f81811c7e3de16658aff29d8308a34"}
 
 
 def author_binding(p, digest):
