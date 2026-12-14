@@ -103,6 +103,23 @@ def _shapes_proof_inputs(text):
     return [line for n, line in enumerate(lines, 1) if n not in ignore]
 
 
+def check_test_names(source, base, tests, paths):
+    """Each packet test must import under TEST's sys.path at the author's base or
+    from a file the packet lets the author add, so a misnamed module is refused
+    before an author is spent (#134/7700243125)."""
+    files = set(_git(source, "ls-tree", "-r", "--name-only", base).splitlines()) | set(paths)
+    for name in tests:
+        parts = name.split(".")
+        modules = {root + "/".join(parts[:k]) + ".py"
+                   for k in range(1, len(parts) + 1) for root in ("tests/", "")}
+        if modules & files:
+            continue
+        hints = sorted(f[len("tests/"):-len(".py")].replace("/", ".") for f in files
+                       if f.startswith("tests/") and f.endswith("/" + parts[0] + ".py"))
+        raise ValueError(f"test {name} does not import from tests/ or the root"
+                         + (f"; did you mean {hints[0]}" if hints else ""))
+
+
 def current(coord, p, task_branch, *, started=False):
     base = p["branch"]
     tips = remote_refs(coord, base, task_branch)
@@ -704,6 +721,8 @@ def main():
         live = json.loads((HERE / "host.json").read_text())
         coord = Path(live["root"]) / "otto"
         current(coord, p, "task/" + p["project"] + "/" + p["row"])
+        if "trial" not in p:
+            check_test_names(coord, p["base"], p["tests"], p["paths"])
         check_shapes_order(coord, p)
         eligible(coord, args.role, p["project"], p["row"], p["route"], trial_approved="trial" in p)
         author_environment(author_binding(p, digest, live))
