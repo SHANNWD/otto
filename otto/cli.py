@@ -165,7 +165,11 @@ def _parser() -> argparse.ArgumentParser:
                 "shared by all callers/clones) and OTTO_BOARD_POSTER (permitted GitHub login). "
                 "Never change message_id to retry an unknown outcome."))
     board_post.add_argument("--repo", required=True, help="authorized owner/name")
-    board_post.add_argument("--issue", type=int, required=True, help="authorized native board issue")
+    board_post.add_argument("--issue", type=int, required=True, help="authorized logical board root issue")
+    board_post.add_argument("--board", help="logical board id; defaults to the registered chain/root")
+    board_post.add_argument("--project",
+                            help="named project whose tasks.md rows a GO/RESERVE/RELEASE task must name; "
+                                 "default is every project in the workspace")
     board_post.add_argument("--run", required=True, help="authorized run in the envelope")
     board_post.add_argument("--actor", required=True, help="authorized sender role")
     board_post.add_argument("--actor-session", required=True, help="authorized sender session")
@@ -1138,7 +1142,9 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
               file=sys.stderr)
         return 1
     from .declarations import Invocation
-    inv_value = Invocation(f"task-{args.task_command}", workspace.root, {}, workspace=workspace)
+    arguments = {"at": args.at} if args.task_command == "pulse" and args.at else {}
+    inv_value = Invocation(f"task-{args.task_command}", workspace.root, arguments, workspace=workspace)
+    next_mover_opportunities = None
     try:
         if snapshot_provider is not None:
             snapshot, health = snapshot_provider(workspace), None
@@ -1156,6 +1162,12 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         scope = canonical_scope(args.scope or snapshot.scope.workspace)
         end = utc(args.at) if args.at else snapshot.identity.observed_at
         window = Window.ending_at(end, args.window_seconds)
+        if snapshot_provider is None and args.task_command == "pulse":
+            from .dispatch_config import load_manifest
+            from .dispatch_ports import read_command_schedule
+            manifest = load_manifest(workspace.root / workspace.config.dispatch.manifest)
+            schedule = read_command_schedule(registry, manifest, inv_value, snapshot, window)
+            next_mover_opportunities = schedule.next_mover_counts()
     except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
         print(f"task view unavailable: {exc}", file=sys.stderr)
         return 1
@@ -1167,7 +1179,8 @@ def _task_views_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         result = flow_view(snapshot, scope, window, health=health_value, invocation=inv_value)
         text = render_flow(result)
     else:
-        result = pulse_view(snapshot, window, health=health_value, invocation=inv_value)
+        result = pulse_view(snapshot, window, health=health_value, invocation=inv_value,
+                            next_mover_opportunities=next_mover_opportunities)
         text = render_pulse(result)
     if args.json:
         print(json.dumps(view_to_dict(result), ensure_ascii=False, indent=2, sort_keys=True))
@@ -1229,22 +1242,42 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
               file=sys.stderr)
         return 1
     from .declarations import Invocation
-    inv_value = Invocation("task-queue", workspace.root, {}, workspace=workspace)
+    arguments = {"at": args.at} if args.at else {}
+    inv_value = Invocation("task-queue", workspace.root, arguments, workspace=workspace)
     try:
         obligations = obligations_provider(workspace) if obligations_provider else None
+        known_red_declaration, known_red_rules = None, {}
         if snapshot_provider is not None:
             snapshot, health = snapshot_provider(workspace), None
+            if getattr(workspace.config, "dispatch", None) is not None:
+                from .declarations import load_rule_registry
+                from .dispatch_config import load_manifest
+                manifest = load_manifest(
+                    workspace.root / workspace.config.dispatch.manifest)
+                known_red_declaration = manifest.known_red
+                if known_red_declaration is not None:
+                    registry = load_rule_registry(workspace)
+                    for collection in (registry.readers, registry.predicates,
+                                       registry.effects, registry.decisions):
+                        known_red_rules.update(
+                            {name: entry.func for name, entry in collection.items()})
         else:
             from .declarations import load_rule_registry
             from .dispatch_config import load_manifest
             manifest_path = workspace.root / workspace.config.dispatch.manifest
             manifest = load_manifest(manifest_path)
             obligations = manifest.other.get("obligations") or {}
+            known_red_declaration = manifest.known_red
             registry = load_rule_registry(workspace)
             reader = registry.readers.get("dispatch.snapshot")
             if reader is None:
                 raise ValueError("dispatch.snapshot reader is not registered")
-            snapshot = reader.func(inv_value).values["snapshot"]
+            read = reader.func(inv_value)
+            snapshot = read.values["snapshot"]
+            # Acceptance reads the register through the snapshot ports'
+            # registered rules; the queue reads the same binding here.
+            known_red_rules = getattr(read.values.get("dispatch_ports"),
+                                      "rules", None) or {}
             health_reader = registry.readers.get("dispatch.health")
             health = health_reader.func(inv_value) if health_reader is not None else None
         if health_provider is not None:
@@ -1252,8 +1285,43 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         scope = canonical_scope(args.scope or snapshot.scope.workspace)
         end = utc(args.at) if args.at else snapshot.identity.observed_at
         window = Window.ending_at(end, args.window_seconds)
+        known_red_entries, known_red_steward, known_red_deciders = (), None, None
+        if known_red_declaration is not None:
+            from collections.abc import Mapping
+            register_rule = known_red_rules.get(
+                known_red_declaration.record_binding)
+            if not callable(register_rule):
+                raise ValueError(
+                    f"known-red register reader "
+                    f"{known_red_declaration.record_binding!r} is not registered; "
+                    "register unknown, queue refused")
+            register = register_rule(inv_value)
+            entries = register.get("entries") if isinstance(register, Mapping) else None
+            deciders = (register.get("authorized_deciders")
+                        if isinstance(register, Mapping) else None)
+            if (not isinstance(entries, (tuple, list))
+                    or deciders is None
+                    or any(not all(hasattr(entry, field) for field in
+                                   ("id", "expires_at", "created_at",
+                                    "repair_owner", "bindings"))
+                           for entry in entries)):
+                raise ValueError(
+                    "known-red register reader returned an invalid register; "
+                    "queue refused")
+            known_red_entries = tuple(entries)
+            known_red_steward = known_red_declaration.steward
+            known_red_deciders = deciders
+        schedule = None
+        if snapshot_provider is None:
+            from .dispatch_ports import read_command_schedule
+            schedule = read_command_schedule(registry, manifest, inv_value, snapshot, window)
         view = build_queue(snapshot, obligations, now=end, health=health,
-                           window=window, invocation=inv_value)
+                           window=window, invocation=inv_value,
+                           next_mover_opportunities=(schedule.next_mover_counts() if schedule else None),
+                           elapsed_opportunities=(schedule.deadline_count if schedule else None),
+                           known_red_entries=known_red_entries,
+                           known_red_steward=known_red_steward,
+                           authorized_deciders=known_red_deciders)
     except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
         print(f"task queue unavailable: {exc}", file=sys.stderr)
         return 1
@@ -1269,6 +1337,8 @@ def _task_queue_dispatch(args, workspace, *, snapshot_provider=None, health_prov
         payload["owed_by"] = owed_by
         print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
     else:
+        if not view.complete:
+            print("coverage=unknown")
         print(render_queue(entries), end="")
     return 0
 
@@ -1419,16 +1489,35 @@ def _board_marks(values) -> dict:
 
 
 def _board_post(args) -> int:
+    from . import boards
     from .boards import parse_message, post_message
 
-    extra_types = (load_workspace(args.root, validate_registrations=False)
-                   .config.board_type_extensions if (args.root / "otto.toml").is_file() else {})
+    workspace = (load_workspace(args.root, validate_registrations=False)
+                 if (args.root / "otto.toml").is_file() else None)
+    extra_types = workspace.config.board_type_extensions if workspace else {}
+    # HB-2d: read the named project's task rows at write time so a
+    # GO/RESERVE/RELEASE task: naming no existing row is refused before posting.
+    if workspace is not None:
+        projects_dir = workspace.paths.get("kinds.project", args.root / "projects")
+    elif (args.root / "dev" / "projects").is_dir():
+        projects_dir = args.root / "dev" / "projects"
+    else:
+        projects_dir = args.root / "projects"
+    if getattr(args, "project", None):
+        tasks_file = projects_dir / args.project / "tasks.md"
+        if not tasks_file.is_file():
+            raise ValueError(f"unknown project {args.project!r}: no tasks.md at {tasks_file}")
+        task_files = [tasks_file]
+    else:
+        task_files = sorted(projects_dir.glob("*/tasks.md")) if projects_dir.is_dir() else []
     raw = (sys.stdin.read() if args.message_file == Path("-")
            else args.message_file.read_text(encoding="utf-8"))
     message = parse_message(raw, extra_types=extra_types)
     effect = post_message(args.repo, args.issue, message, run=args.run,
                           actor=args.actor, actor_session=args.actor_session,
-                          extra_types=extra_types, reconcile=args.reconcile)
+                          extra_types=extra_types, reconcile=args.reconcile,
+                          logical_board=args.board,
+                          task_row_ids=boards.collect_task_row_ids(task_files))
     effect.needed()
     created = effect.apply()
     result = effect.confirmed_result()

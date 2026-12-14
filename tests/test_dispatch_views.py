@@ -280,6 +280,16 @@ class ContractViews(unittest.TestCase):
         self.assertEqual(len(health.calls), 1)
         self.assertIn("counts=unknown", _render(pulse))
 
+    def test_unknown_next_mover_count_preserves_known_sibling(self):
+        tasks = ("task:alpha/A", "task:alpha/B", "task:alpha/C")
+        snap = snapshot(states={t: state(t, "proof", "HELD", mover=ORCH) for t in tasks})
+        pulse = pulse_view(snap, WINDOW, health=HEALTHY,
+                           next_mover_opportunities=dict(zip(tasks, (None, 2, 1))))
+        self.assertEqual({f.subject for f in pulse.flags
+                          if f.identity[3] == "ORCHESTRATOR NEXT MOVER"}, {tasks[1]})
+        self.assertFalse(pulse.healthy)
+        self.assertIn("schedule-coverage-unknown", {f.code for f in pulse.findings})
+
     def test_health_port_adapts_landed_hb4_report(self):
         from otto.health import board_health, health_settings
         report = board_health([], health_settings(), now=utc(END), expected_run=RUN)

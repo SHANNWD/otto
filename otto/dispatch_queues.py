@@ -208,7 +208,7 @@ def _due_state(due, opened_at, elapsed_count, now):
 
 
 def _elapsed_for(elapsed_opportunities, *keys):
-    if not elapsed_opportunities:
+    if not isinstance(elapsed_opportunities, Mapping) or not elapsed_opportunities:
         return None
     for key in keys:
         if key in elapsed_opportunities:
@@ -252,12 +252,16 @@ def build_queue(snapshot, obligations=None, *, flags=None, now=None,
     pulse flags for this snapshot. Known-red `known_red_entries` are
     validated by TD-6a's own findings; expired entries belong to their
     repair owner and unowned/invalid ones to the register steward.
+    The ordinary command's elapsed_opportunities resolver counts the declared
+    deadline role at the opening anchor. Explicit maps remain supported.
     """
     from .dispatch_views import Window, pulse_view
 
     moment = utc(now) if now is not None else utc(snapshot.identity.observed_at)
     router = _Router(obligations)
     entries, seen = [], set()
+    schedule_unknown = any(n is None for counts in (next_mover_opportunities, elapsed_opportunities)
+                           if isinstance(counts, Mapping) for n in counts.values())
 
     def add(entry):
         if entry.identity not in seen:
@@ -269,6 +273,11 @@ def build_queue(snapshot, obligations=None, *, flags=None, now=None,
                elapsed_count=None, served=None):
         signal_id, owner, action, due, escalation = router.route(
             candidates, label, default_owner, default_action)
+        nonlocal schedule_unknown
+        if due and "elapsed_opportunities" in due:
+            if callable(elapsed_opportunities):
+                elapsed_count = elapsed_opportunities(due["role"], scope, subject, opened_at, label)
+            schedule_unknown = schedule_unknown or elapsed_count is None
         due_at, basis, overdue = _due_state(due, opened_at, elapsed_count, moment)
         add(QueueEntry(Obligation(
             identity, signal, owner, action, opened_at, due_at,
@@ -326,6 +335,7 @@ def build_queue(snapshot, obligations=None, *, flags=None, now=None,
                _elapsed_for(elapsed_opportunities, finding.task))
 
     # TD-4 flags (computed from this snapshot unless supplied).
+    caller_flags = flags
     if flags is None:
         effective_window = window or Window.ending_at(moment)
         flags = pulse_view(snapshot, effective_window, health=health,
@@ -354,11 +364,59 @@ def build_queue(snapshot, obligations=None, *, flags=None, now=None,
                flag.required_transition, flag.opening_evidence, "unknown",
                elapsed, served)
 
+    # Basic start duty from each card's substantive mover: exactly one
+    # obligation per open unheld/released card. A READY card's start
+    # belongs to its dispatcher; an explicit gate owner's owner-only
+    # card (WAITING while no earlier blocker stands) belongs to that
+    # owner, never to a generic orchestrator flag. Terminal cards have
+    # no mover and no duty. Card-less states given an explicit flag set
+    # keep that set exact: their mover has no card to derive from.
+    for task in sorted(snapshot.tasks):
+        state = snapshot.tasks[task]
+        if state.lifecycle == "done" \
+                or state.phase not in ("unheld", "released"):
+            continue
+        card = state.card
+        if card is None and caller_flags:
+            continue
+        gate_owner = getattr(card, "gate_owner", None) if card else None
+        dispatcher = getattr(card, "dispatcher", None) if card else None
+        location = getattr(card, "location", None) if card else None
+        if card is not None and not location:
+            location = (card.fields or {}).get("execution_location")
+        owner_only = gate_owner is not None or location == "owner-computer"
+        mover = (gate_owner or state.next_mover) if owner_only else (
+            dispatcher or state.next_mover)
+        if mover is None:
+            continue
+        if owner_only:
+            if state.readiness not in ("WAITING", "READY"):
+                continue
+            prefix, candidates, label, action = (
+                "owner-task-start", ("owner-task-start", "task-start-owner"),
+                "OWNER TASK START", "start-owner-task")
+        else:
+            if state.readiness != "READY":
+                continue
+            prefix, candidates, label, action = (
+                "task-start", ("task-start", "start-task"),
+                "TASK START", "admit-ready-work")
+        root = state.proof or state.reservation
+        root_id = root.event_id if root else (
+            state.current_stop.event_id if state.current_stop else task)
+        opened = root.evidence.created_at if root else moment
+        owner_role = mover.role_ref.rsplit("/", 1)[-1] \
+            if hasattr(mover, "role_ref") else str(mover)
+        mover_ref = mover.ref if hasattr(mover, "ref") else str(mover)
+        finish((prefix, task, root_id), state, _scope_of(snapshot, task),
+               task, opened, candidates, label, owner_role, action,
+               (root_id, mover_ref), "unknown")
+
     # Orchestrator next mover for two elapsed opportunities (Q05). The
     # deadline counts elapsed schedule opportunities alone; served ticks
     # are recorded as evidence only and never satisfy the due rule.
     for task, count in (next_mover_opportunities or {}).items():
-        if count < 2 or (_slug("ORCHESTRATOR NEXT MOVER"), task) in flag_subjects:
+        if count is None or count < 2 or (_slug("ORCHESTRATOR NEXT MOVER"), task) in flag_subjects:
             continue
         state = snapshot.tasks.get(task)
         if state is None or state.next_mover is None \
@@ -375,7 +433,8 @@ def build_queue(snapshot, obligations=None, *, flags=None, now=None,
                "orchestrator", "perform-named-transition-or-release",
                (root_id,), "unknown", count, served)
 
-    coverage = "complete" if all(c.complete for c in snapshot.coverage.values()) else "unknown"
+    coverage = ("complete" if not schedule_unknown
+                and all(c.complete for c in snapshot.coverage.values()) else "unknown")
     ordered = tuple(sorted(entries, key=lambda e: (
         str(e.owner_role), str(e.scope), e.obligation_id)))
     return QueueView(ordered, moment, coverage, snapshot.scope)

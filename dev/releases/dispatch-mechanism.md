@@ -8,7 +8,7 @@
 
 **Owner:** POM
 
-**Release lead:** `otto-lead`, assigned by the owner on 11 December 2026 to local Codex session `01a266a8-eb22-7473-9da7-e8481d46a161`. The [outgoing OMP Lead released the role and cancelled its hourly schedule](https://github.com/banodoco/otto/issues/174#issuecomment-7633545314). The [incoming Lead acknowledged the transfer](https://github.com/banodoco/otto/issues/174#issuecomment-7633564116) at main `4b569fd5c6adadea06e66164f805c4b4fd104973`. The owner retains all existing holds. The original launch instructions below are historical.
+**Release lead:** `otto-lead`, appointed by the owner on 13 December 2026 to cloud Claude Code session `session_011EzfW3AaaEnc8tuH4AHCG4`. The [outgoing Codex Lead (`01a266a8-eb22-7473-9da7-e8481d46a161`) released the role and deleted its schedules](https://github.com/banodoco/otto/issues/174#issuecomment-7665162612). The [incoming Lead acknowledged sole custody](https://github.com/banodoco/otto/issues/174#issuecomment-7665248891) at main `b64d2060daf264c224157d8b37f7580b28068f9f`. Only the Lead moved: the three orchestrators and dispatchers stay on the owner's computer. The owner retains all existing holds. The original launch instructions below are historical.
 
 **Board:** [#174](https://github.com/banodoco/otto/issues/174), active for the owner-launched Lead.
 
@@ -58,6 +58,10 @@ A consumer builds from Otto main once the slice it needs has landed there.
 | Declared transitions DT-2 (the shared state reader) | Task dispatch and flow TD-7 | Statuses and holder states on the shared reader |
 | Agent hosts and boards HB-3 (host adapter, schedules from the slot table) | Task dispatch and flow TD-2a | Cadence as configuration, one source for every session's schedule |
 | Agent hosts and boards HB-4 (health) | Task dispatch and flow TD-4 | The load signal and quiet in missed slots |
+
+### Changes to active plans
+
+Both lanes use [Amend an existing plan](../../guidance/workstreams/amend-plan.md) on the accepted source revision. The Lead routes an accepted change to the affected orchestrator with its revision and checks the resulting assignments at the next check-in. Each orchestrator checks changed rows and immediate consumers with the dispatcher. Retain existing reservations and review counts. Cross-lane ordering stays with the Lead. A changed row alone cannot authorise a launch.
 
 ## Schedule and capacity
 
@@ -113,7 +117,7 @@ Package numbers are chosen at publication. Each publication is the owner's go on
 
 | Milestone | What must exist first | What it enables |
 | --- | --- | --- |
-| D1: transitions, boards and shapes | Declared transitions, agent hosts and boards, and declared workspace shapes each through R | HB-9 may shadow board post and health only after SW-9's handoff receipt and its owner landing ruling; the owner may then adopt Marketing shapes through DS-9 |
+| D1: transitions, boards and shapes | Declared transitions, agent hosts and boards, and declared workspace shapes each through R | The Marketing owner may adopt the released shapes through DS-9. Separately, HB-9 waits for SW-9's handoff receipt and its owner landing ruling before shadowing board post and health |
 | D2: dispatch | TD-2a/TD-2b, TD-3, TD-4 and TD-6a/TD-6b through R, then TD-5a's Otto-dev proof | TD-5b may shadow and switch each astrid-dev dispatch family after its owner landing ruling |
 
 ## Qualification

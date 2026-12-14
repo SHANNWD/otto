@@ -38,6 +38,14 @@ No claim about product qualification.
 - [x] **O1 — Auto-merge:** Otto ships it as a configured effect, after proof on a disposable venue. Decided 5 December 2026.
 - [x] **D1 — Declared transitions' ruling against shipping astrid-dev's commands as defaults:** Leave the ruling; the lifecycle commands ship in this template, and DT-8 keeps only astrid-dev's local command families. Decided (owner, 5 December 2026, in the planning session: "I agree with your recommendations on those open issues").
 
+**12 December 2026 · Owner decision on active plans.** The owner accepted a shared amendment procedure and difficulty rubric plus the narrower SW-7, SW-8 and SW-10 proofs in the Otto Lead planning session. The planning challenge identified an unnecessary SW-7 wait for TM-5. Use existing guidance first and exercise the joined behaviour at SW-8. Preserve all assignments, review counts and release joins. See [TM-5’s decision](../organisation-templates/inputs.md#owner-decisions).
+
+The [missed sibling grant](https://github.com/banodoco/otto/issues/175#issuecomment-7655836904) motivates the rehearsal. [Astrid’s card check](https://github.com/banodoco/astrid-dev/blob/96a29ac969e33f146c0cb668ed336f56d2a5e471/agent/shared/workstreams/sense-check.md#card-check) and [active claim path](https://github.com/banodoco/astrid-dev/blob/96a29ac969e33f146c0cb668ed336f56d2a5e471/scripts/otto_dev.py#L2170-L2194) show why changed assumptions need a fresh card check even when the holder stays the same.
+
+## Design direction
+
+Improve and exercise the shared development workflow in Otto first. Downstream adoption is a consumer choice. Custom roles and procedures are legitimate. The owner requested this direction on 12 December 2026. See the [strategy](../../strategy.md). Existing release gates, completed evidence, review budgets and consumer permissions stand.
+
 ## Source identities
 
 **Planning snapshot, not migration bases:**

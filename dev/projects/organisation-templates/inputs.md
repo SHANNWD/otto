@@ -42,6 +42,12 @@
 - [x] **O3 — Base and templates:** Otto ships empty; organisation templates are chosen at `otto new`. Decided 5 December 2026.
 - [x] **D1 — What the empty base keeps:** identity, pin, entry point, stand-up guidance and the vision structure (vision, pillars, goals, gaps). Roles, workstreams and release process come from the chosen template. Decided 5 December 2026; TM-1 settles the detail.
 
+**12 December 2026 · Owner decision on TM-5.** The owner accepted the narrow proof amendment in the Otto Lead planning session. The [Foundation decision](../complete-workspace-foundation/evidence/operating-layer.md#links-between-the-parts) already calls for the direct child list. The [contract](evidence/tm-1.md#63-workstream-structure-and-authority) retains one level. The broader draft would have added unproven authoring and example discovery requirements. Keep explicit reference links and the existing depth limit. The [software adoption decision](../software-development-template/inputs.md#owner-decisions) covers the receiving workflow.
+
+## Design direction
+
+Preserve the option to select no template, author a local one, pin an existing one, customise it or maintain an independent fork. External distribution remains deferred. The owner requested this direction on 12 December 2026. See the [strategy](../../strategy.md). Existing release gates, completed evidence, review budgets and consumer permissions stand.
+
 ## Source identities
 
 **Planning snapshot, not migration bases:**

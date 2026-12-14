@@ -14,7 +14,7 @@
 
 ## Outcome and scope
 
-astrid-dev runs lanes on a *deployer*: one session per lane that claims cards, admits worker chats, accepts their proofs and releases dead ones, in place of one manager session per project ([astrid-dev Plan 127](https://github.com/banodoco/astrid-dev/tree/379d61682c0dcaa710fa494f2bd4dafb3a8e419a/plans/127-task-deployer)). The commands live in astrid-dev's `scripts/otto_dev.py`. This project makes the general parts Otto mechanism.
+astrid-dev runs lanes on a *dispatcher*: one session per lane that claims cards, admits worker chats, accepts their proofs and releases dead ones, in place of one manager session per project ([astrid-dev Plan 127](https://github.com/banodoco/astrid-dev/tree/379d61682c0dcaa710fa494f2bd4dafb3a8e419a/plans/127-task-deployer)). The commands live in astrid-dev's `scripts/otto_dev.py`. This project makes the general parts Otto mechanism.
 
 1. **Events.** Each typed board post becomes one event: its time, its scope (the plan board it is on), the task, the holder and the kind (claimed, started, proof, blocked, answered, merged, released). Every reader below works from this one stream. In astrid-dev the parsing lives in two places that drifted apart (`_dev_holder_states` and `task flow`'s `flow_stats`).
    - **Checked when written.** A post is checked against its type when it is written. A post that does not match is refused at the post, with the form it should take; readers stay strict and never learn another spelling. About 25 of astrid-dev's 176 tooling changes from 5 to 8 December taught a reader another spelling of the same fact ([inputs](inputs.md#planning-evidence), principle 1).
@@ -75,7 +75,7 @@ astrid-dev runs lanes on a *deployer*: one session per lane that claims cards, a
    - **Flags are obligations.** Each pulse flag is declared as an obligation with its owner: `IDLE SLOTS` the dispatcher's, `EMPTY QUEUE` and `PROOF WAITING` the orchestrator's, `NO CLOSE` the lead's. So a check-in acts on its queue rather than reading boards.
 9. **Adoption and migration.** Otto dev's lanes can run on it, and astrid-dev moves onto Otto's commands and deletes its own copies of:
    - holder states (`_dev_holder_states`) and `task ready --held`;
-   - admission: `task ready --free`, the lane Deployer line's limits and the shared account limit, with blocked chats not counted as open;
+   - admission: `task ready --free`, the lane Dispatcher line's limits and the shared account limit, with blocked chats not counted as open;
    - `task claim --holder`, `task accept` and `task release`;
    - `task flow` and `task pulse`;
    - the fixes listed in items 2 and 6, which become declared rules and their fixtures;
@@ -83,9 +83,21 @@ astrid-dev runs lanes on a *deployer*: one session per lane that claims cards, a
    - new `task queue` scope/role views under item 8. TD-1a found no queue command at the exact astrid-dev source pin; TD-6b builds it, so there is no old queue implementation to delete or claim parity with;
    - their tests in `scripts/test_dev_transitions.py`, which carry over as Otto's behavioural cases.
 
-   The deployer role and tick pages stay in astrid-dev as local guidance and point at the Otto commands.
+   The dispatcher role and tick pages stay in astrid-dev as local guidance and point at the Otto commands.
 
 Out of scope: opening worker chats (a host adapter's job), reviews, and the worker's own procedure.
+
+### Proposed TD-5b consumer cases
+
+Use the [Release 17 handover](https://github.com/banodoco/astrid-dev/issues/2696#issuecomment-7630765706) as historical test input for the [views family](cards.md#td-5b--astrid-dev-migration). During adoption, compare `task queue --owed-by` against independently assigned expected actions. The old workspace has no equivalent command. Astrid declares who owns each step and what proves it. Otto routes those declarations. These cases propose no change to the current build, review stops or landing authority.
+
+| Replay | Evidence to look for |
+| --- | --- |
+| Zero ready tasks, Plan 122 Dev records merged, Agent landing missing | A fresh dispatcher sees no new start. The orchestrator sees the missing landing PR. Once a PR needs the Lead's decision, the Lead sees that decision. A reply alone clears neither action. |
+| Plan 38 work accepted, dependent lane still waiting | Trace one accountable role per outstanding action from release branch ancestry through the matching downstream pin to installed qualification. A merged upstream PR cannot prove a consumer updated its pin. Missing evidence stays visible without commissioning another writer. |
+| Replace the orchestrator with a proof overdue | From the current records and referenced evidence, the successor identifies the same item, due time, decision and clearing condition. The Lead sees the same overdue item without acquiring decision authority. Replaying a late acknowledgement leaves the item open. |
+
+Record expected and observed owners, actions and evidence in the existing shadow report. If the reader cannot represent a case, record the missing input and ask the Lead to separate generic gaps from Astrid policy. Pair the handoff with the [HB-9 cases](../agent-hosts-and-boards/plan.md#proposed-hb-9-consumer-cases).
 
 ## Approach
 
@@ -111,7 +123,7 @@ The owner decided both open questions on 7 December 2026 ([inputs](inputs.md#own
 1. **TD-1a, inventory.** Read-only at launch. TD-1b then sets the mechanism contract, final cards and test inventory; RS1 reviews them.
 2. **TD-7** waits for RS1 plus main-landed DT-2 and HB-2a/HB-2b, then builds the event stream, declared statuses and scope tree.
 3. **TD-2a/2b** add holder states, cadence and admission after TD-7 and HB-3. **TD-4** builds views independently after TD-7 and HB-4. **TD-6a** owns the known-red register; TD-3 consumes it with admission, and TD-6b consumes it with TD-4's flags.
-4. **R** proves the integrated reader contracts before adoption. **TD-5a** runs one Otto-dev lane; **TD-5b** then moves astrid-dev one command family at a time, shadow then switch ([release page](../../releases/dispatch-mechanism.md#adoption), [otto#168](https://github.com/banodoco/otto/issues/168)): `task ready --held/--free`, `task claim/accept/release`, and `task pulse/flow`.
+4. **R** proves the integrated reader contracts before adoption. **TD-5a** runs one Otto-dev lane; **TD-5b** then moves astrid-dev one command family at a time, shadow then switch ([release page](../../releases/dispatch-mechanism.md#adoption), [otto#168](https://github.com/banodoco/otto/issues/168)): `task ready --held/--free`, `task claim/accept/release`, and `task pulse/flow` with the new `task queue` views.
 
 The placement is the owner's D2; the [transitions-and-dispatch lane brief](../../releases/dispatch-mechanism/briefs/transitions-and-dispatch.md) says when each card starts, and [tasks](tasks.md) holds the cards.
 
