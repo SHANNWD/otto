@@ -144,15 +144,23 @@ def task_closed(coord, role, task, p):
     return task not in open_tasks or bool(card and card.progress_closed)
 
 
+def integration_branch(p):
+    """Where a proved head lands. A repair branch only preserves the red head:
+    its candidate integrates where the card's own work does, on the Templates
+    project branch for those projects and on main otherwise."""
+    if p["branch"] != repair_branch(p):
+        return p["branch"]
+    return "project/" + p["project"] if p["project"] in _OVERRIDABLE else "main"
+
+
 def landed_on_branch(coord, p, head, body):
     """The proved head must be on the base branch. A Templates card whose author
     work was re-recorded on its project branch may instead name that commit in
     its RELEASE as "Landed <sha>": it must be on the branch, be the recorded
     author work for this card, and the card must be ticked there."""
-    branch = "origin/" + p["branch"]
+    branch = "origin/" + integration_branch(p)
     try:
-        _git(coord, "merge-base", "--is-ancestor", head,
-             "origin/main" if p["branch"] == repair_branch(p) else branch)
+        _git(coord, "merge-base", "--is-ancestor", head, branch)
         return
     except WorkspaceError:
         if p["project"] not in _OVERRIDABLE:

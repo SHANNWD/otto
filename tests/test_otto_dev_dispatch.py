@@ -751,6 +751,16 @@ class TemplatesLandedOnBranch(unittest.TestCase):
             self.check(self.stale, f"Landed {self.landed}")
 
 
+    def test_templates_repair_lands_on_its_project_branch(self):
+        repair = dict(self.P, row="TM-2", branch="repair/organisation-templates/TM-2")
+        self.assertEqual(dev.integration_branch(repair), "project/organisation-templates")
+        self.check(self.landed, "", repair)
+        self.check(self.stale, f"Landed {self.landed}", repair)
+        other = dict(project="task-dispatch-and-flow", row="TD-5a", branch="repair/task-dispatch-and-flow/TD-5a")
+        self.assertEqual(dev.integration_branch(other), "main")
+        self.assertEqual(dev.integration_branch(dict(other, branch="main")), "main")
+
+
 class Reprove(unittest.TestCase):
     def setUp(self):
         self.job = Namespace(reconcile=unittest.mock.Mock(),
