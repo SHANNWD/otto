@@ -1,4 +1,4 @@
-"""Template declarations, fresh pack creation and project pack shape checks.
+"""Record templates, fresh project pack creation and instance shape checks.
 
 The inventory is data, not executable guidance. The package root is injectable
 for tests and for the distribution resource locator; workspace manifests never
@@ -12,6 +12,7 @@ import errno
 import hashlib
 import html
 from fnmatch import fnmatchcase
+from functools import cached_property
 import os
 from pathlib import Path, PurePosixPath
 import posixpath
@@ -27,7 +28,7 @@ from urllib.parse import quote
 
 from . import __version__, markdown
 from .checks import Context, LINK
-from .config import OrganisationSelection, Workspace, _path_reason, load_workspace, read_declaration
+from .config import OrganisationSelection, RecordKind, Workspace, _path_reason, load_workspace, read_declaration
 from .git import git_result
 from .ids import LocatedError, RecordRef, SourceLocation, identity_from_path
 from .records import Record, RecordBatch, _live_lines, _read_source, load_records
@@ -78,6 +79,9 @@ class TemplateManifest:
     location: SourceLocation
     source: Path
     owner: Path
+    kind: str = "project"
+    commands: tuple[str, ...] = ()
+    checks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -225,9 +229,74 @@ def _string(value, key, label, source):
     return value
 
 
+class _TemplateBindings:
+    """Resolve dependencies once per discovery, without invoking their actions."""
+
+    def __init__(self, workspace: Workspace):
+        self.workspace = workspace
+        self.kinds = {kind.name for kind in workspace.record_kinds}
+
+    @cached_property
+    def checks(self):
+        from .cli import _workspace_registry
+        return {entry.id for entry in _workspace_registry(self.workspace)}
+
+    @cached_property
+    def commands(self):
+        from . import declarations, transitions
+        names = {entry.name for entry in transitions.workspace_registry(self.workspace)}
+        declared, _ = declarations.discover(self.workspace)
+        if declared:
+            errors = declarations.validate_declarations(self.workspace, declared)
+            paths = {entry.path for entry in declared}
+            invalid = set()
+            for error in errors:
+                if error.source.path not in paths:
+                    # A registry failure cannot be attributed to just one command.
+                    raise error
+                invalid.add(error.source.path)
+            names.update(entry.name for entry in declared if entry.path not in invalid)
+        return names
+
+    @cached_property
+    def guidance(self):
+        from .skills.documents import discover_documents
+        docs = discover_documents(self.workspace.root, self.workspace.skill_config,
+                                  include_replaced=True)
+        return {doc.canonical_id: doc for doc in docs}
+
+
+def _dependencies(data, key, source, name, bindings):
+    values = data.get(key, [])
+    if not isinstance(values, list):
+        raise source.error((key,), f"{key} must be an array of names")
+    seen = set()
+    label = key[:-1]
+    for index, value in enumerate(values):
+        where = (key, index)
+        _string(value, where, label, source)
+        if value in seen:
+            raise source.error(where, f"template {name}: duplicate {label} {value!r}")
+        seen.add(value)
+        try:
+            available = bindings.commands if key == "commands" else bindings.checks
+        except (OSError, ValueError) as exc:
+            raise source.error(where, f"template {name}: cannot resolve {label} {value!r}: {exc}") from exc
+        if value not in available:
+            raise source.error(where, f"template {name}: unknown {label} {value!r}")
+    return tuple(values)
+
+
 def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
-                  owner_label: str = "workspace root") -> TemplateManifest:
-    """Load and validate one manifest and its referenced authored sources."""
+                  owner_label: str = "workspace root", workspace: Workspace | None = None
+                  ) -> TemplateManifest:
+    """Load one manifest. Explicit kinds need the consuming workspace's registries."""
+    bindings = _TemplateBindings(workspace) if workspace is not None else None
+    return _load_manifest(path, owner_root, template_root, owner_label, bindings)
+
+
+def _load_manifest(path: Path, owner_root: Path, template_root: Path, owner_label: str,
+                   bindings: _TemplateBindings | None) -> TemplateManifest:
     owner_root = Path(owner_root).resolve()
     template_root = Path(template_root)
     path = Path(path)
@@ -247,7 +316,8 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
     if len(path.relative_to(template_root).parts) != 2 or path.name != "template.toml":
         _error(location, "template manifests must be one level below the template root")
     data, source = read_declaration(path, display_path=location.path)
-    _table(data, (), "template", {"version", "name", "workstream", "documents"},
+    _table(data, (), "template", {"version", "name", "kind", "workstream", "documents",
+                                  "commands", "checks"},
            ("version", "name", "workstream"), source)
     if type(data["version"]) is not int:
         raise source.error(("version",), "version must be an integer")
@@ -259,11 +329,35 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
     if name != path.parent.name:
         raise source.error(("name",), f"template name {name!r} does not match directory {path.parent.name!r}")
 
+    # Only the original project schema can omit kind. Installed legacy packs
+    # remain available even in a workspace that hasn't selected projects.
+    if "kind" in data:
+        kind = _string(data["kind"], ("kind",), "kind", source)
+        if bindings is None:
+            raise source.error(("kind",), f"template {name}: workspace required to resolve kind")
+        if kind not in bindings.kinds:
+            raise source.error(("kind",), f"template {name}: unknown record kind {kind!r}")
+    else:
+        kind = "project"
+        for key in ("commands", "checks"):
+            if key in data:
+                raise source.error((key,), f"template {name}: missing required key 'kind'")
+
     reference = _string(data["workstream"], ("workstream",), "workstream", source)
     address, separator, anchor = reference.partition("#")
     where = source.location(("workstream",))
-    workstream = _relative(owner_root, address, where,
-                           f"template {name}: workstream must resolve inside {owner_label}")
+    if address.startswith(("otto:", "workspace:")):
+        try:
+            guidance = bindings.guidance if bindings else {}
+        except (OSError, ValueError) as exc:
+            raise source.error(("workstream",), f"cannot resolve workstream {address}: {exc}") from exc
+        doc = guidance.get(address)
+        if doc is None or doc.kind != "workstream":
+            _error(where, f"template {name}: unknown workstream {address!r}")
+        workstream = guidance[doc.replaced_by or address].path
+    else:
+        workstream = _relative(owner_root, address, where,
+                               f"template {name}: workstream must resolve inside {owner_label}")
     if workstream.suffix != ".md":
         _error(where, f"template {name}: workstream must name a Markdown document")
     if not _file(workstream, where):
@@ -274,11 +368,16 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
         if not anchor or anchor not in anchors:
             _error(where, f"template {name}: workstream anchor does not exist: {reference}")
 
+    commands = _dependencies(data, "commands", source, name, bindings)
+    checks = _dependencies(data, "checks", source, name, bindings)
     raw_documents = data.get("documents", [])
     if not isinstance(raw_documents, list):
         raise source.error(("documents",), "documents must be an array of tables")
+    if kind != "project" and not raw_documents:
+        raise source.error(("documents",) if "documents" in data else ("kind",),
+                           f"template {name}: {kind} requires at least one document")
     documents = []
-    seen = set(COMMON)
+    seen = set(COMMON) if kind == "project" else set()
     manifest_directory = path.parent.resolve()
     for index, entry in enumerate(raw_documents):
         key = ("documents", index)
@@ -287,13 +386,17 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
         _table(entry, key, "documents", {"path", "source", "headings", "task_reference_field"},
                ("path", "source", "headings"), source)
         document_path = _string(entry["path"], key + ("path",), "documents.path", source)
-        # A pack-relative path is validated lexically here and against the
-        # actual pack's resolved root when the document is checked.
-        if _path_reason(document_path, allow_dot=False):
+        # As in declared tables, "." means the record source itself (e.g.
+        # gaps/<slug>.md). Other paths name files beside it or below it.
+        own_source = kind != "project" and document_path == "."
+        if _path_reason(document_path, allow_dot=own_source):
             raise source.error(key + ("path",), f"template {name}: documents.path must resolve inside pack root")
         normalized = PurePosixPath(document_path).as_posix()
         if normalized in seen:
             raise source.error(key + ("path",), f"template {name}: duplicate or common document path {normalized!r}")
+        if any(normalized.startswith(other + "/") or other.startswith(normalized + "/")
+               for other in seen):
+            raise source.error(key + ("path",), f"template {name}: conflicting document path {normalized!r}")
         seen.add(normalized)
         example = _string(entry["source"], key + ("source",), "documents.source", source)
         where = source.location(key + ("source",))
@@ -306,6 +409,9 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
             raise source.error(key + ("headings",), f"template {name}: headings must be nonempty unique strings")
         field = None
         if "task_reference_field" in entry:
+            if kind != "project":
+                raise source.error(key + ("task_reference_field",),
+                                   f"template {name}: task_reference_field requires a project pack")
             field = _string(entry["task_reference_field"], key + ("task_reference_field",),
                             "documents.task_reference_field", source)
         if not _file(example_path, where):
@@ -318,7 +424,8 @@ def load_manifest(path: Path, owner_root: Path, template_root: Path, *,
             _error(where, f"template {name}: document source {example} {message}")
         documents.append(DocumentRequirement(normalized, example_path, tuple(required), field))
     return TemplateManifest(name, workstream, anchor if separator else None,
-                            tuple(documents), source.location(("name",)), path, owner_root)
+                            tuple(documents), source.location(("name",)), path, owner_root,
+                            kind, commands, checks)
 
 
 def _manifest_paths(owner: Path, root: Path, label: str, location: SourceLocation):
@@ -367,6 +474,7 @@ def discover_templates(workspace: Workspace, *, package_root: Path = PACKAGE_ROO
                        ) -> Mapping[str, TemplateManifest]:
     package_root = Path(package_root).resolve()
     inventory = {}
+    bindings = _TemplateBindings(workspace)
     roots = (
         (package_root, package_root / "templates", "package root", SourceLocation("templates", 1)),
         (workspace.root, workspace.paths["templates"], "workspace root",
@@ -374,7 +482,7 @@ def discover_templates(workspace: Workspace, *, package_root: Path = PACKAGE_ROO
     )
     for owner, root, label, where in roots:
         for path in _manifest_paths(owner, root, label, where):
-            manifest = load_manifest(path, owner, root, owner_label=label)
+            manifest = _load_manifest(path, owner, root, label, bindings)
             if manifest.name in inventory:
                 _error(manifest.location, f"duplicate template name {manifest.name!r}")
             inventory[manifest.name] = manifest
@@ -398,7 +506,7 @@ def _field_rows(text: str, field: str):
     return header, fenced, body
 
 
-def _selection(text: str, source: SourceLocation) -> TemplateSelection:
+def _header_selection(text: str, source: SourceLocation, kind: str) -> TemplateSelection | None:
     header, fenced, body = _field_rows(text, "Template")
     if len(header) > 1:
         _error(SourceLocation(source.path, header[1][0]), "duplicate Template field")
@@ -408,21 +516,49 @@ def _selection(text: str, source: SourceLocation) -> TemplateSelection:
         if not value:
             _error(location, "empty Template field")
         if not NAME.fullmatch(value):
-            _error(location, f"unknown project template '{value}'")
+            _error(location, f"unknown {kind} template '{value}'")
         return TemplateSelection(value, True, location)
     if fenced:
         _error(SourceLocation(source.path, fenced[0][0]), "Template declaration is inside a fenced block")
     if body:
-        _error(SourceLocation(source.path, body[0][0]), "Template must be in the project header")
-    return TemplateSelection("standard", False, source)
+        _error(SourceLocation(source.path, body[0][0]), f"Template must be in the {kind} header")
+    return None
+
+
+def _selection(text: str, source: SourceLocation) -> TemplateSelection:
+    return _header_selection(text, source, "project") or TemplateSelection("standard", False, source)
+
+
+def _selected_manifest(templates, name, kind, location) -> TemplateManifest:
+    if not isinstance(name, str) or name not in templates:
+        _error(location, f"unknown {kind} template {name!r}")
+    manifest = templates[name]
+    if manifest.kind != kind:
+        _error(location, f"template {name!r} is for {manifest.kind}, expected {kind}")
+    return manifest
 
 
 def select_template(text: str, source: SourceLocation,
-                    templates: Mapping[str, TemplateManifest]) -> TemplateSelection:
-    selection = _selection(text, source)
-    if selection.name not in templates:
-        _error(selection.location, f"unknown project template {selection.name!r}")
+                    templates: Mapping[str, TemplateManifest], *,
+                    kind: str = "project") -> TemplateSelection | None:
+    selection = (_selection(text, source) if kind == "project"
+                 else _header_selection(text, source, kind))
+    if selection is not None:
+        _selected_manifest(templates, selection.name, kind, selection.location)
     return selection
+
+
+def _record_selection(workspace: Workspace, kind: RecordKind, record: Record) -> TemplateSelection | None:
+    """Use the bound value and location, including DS-2's per-record header scope."""
+    field = kind.template_field
+    if kind.reader == "headers" and field not in kind.field_bindings:
+        # Undeclared headers retain only the first occurrence in Record.fields
+        # and omit indented selectors that are valid Markdown.
+        text = _read_source(workspace, record.source.path)
+        return _header_selection(text, record.source, kind.name)
+    if field not in record.fields:
+        return None
+    return TemplateSelection(record.fields[field], True, record.field_locations.get(field, record.source))
 
 
 def _cells(line: str) -> tuple[str, ...] | None:
@@ -772,9 +908,9 @@ def _historical(workspace: Workspace, packs: tuple[Record, ...], commit: str
     return found
 
 
-def _pack_errors(workspace: Workspace, source: SourceLocation,
-                 manifest: TemplateManifest, shape: CommonShape, *,
-                 strict_tasks: bool = False) -> list[LocatedError]:
+def _record_errors(workspace: Workspace, source: SourceLocation,
+                   manifest: TemplateManifest, shape: CommonShape | None = None, *,
+                   strict_tasks: bool = False) -> list[LocatedError]:
     errors = []
     authored = PurePosixPath(source.path).parent
     pack = (workspace.root / authored).resolve()
@@ -804,26 +940,33 @@ def _pack_errors(workspace: Workspace, source: SourceLocation,
             errors.append(LocatedError(SourceLocation((authored / name).as_posix(), line),
                                        f"{prefix}: {name} {message}"))
 
-    for name, required in (("plan.md", shape.plan_headings), ("inputs.md", shape.inputs_headings)):
-        heading_errors(name, document(name, True), required, "common pack")
-    tasks = document("tasks.md", True)
-    if tasks is not None:
-        header = next(_tables(tasks), None)
-        if header is None:
-            errors.append(LocatedError(source, "common pack: no task table; start the file's first table with the template's header row."))
-        elif header[0] != shape.task_header:
-            errors.append(LocatedError(SourceLocation((authored / "tasks.md").as_posix(), header[1]),
-                                       "common pack: the first table's header row differs from the template's; copy it exactly."))
+    ids = Counter()
+    if shape is not None:
+        for name, required in (("plan.md", shape.plan_headings), ("inputs.md", shape.inputs_headings)):
+            heading_errors(name, document(name, True), required, "common pack")
+        tasks = document("tasks.md", True)
+        if tasks is not None:
+            header = next(_tables(tasks), None)
+            if header is None:
+                errors.append(LocatedError(source, "common pack: no task table; start the file's first table with the template's header row."))
+            elif header[0] != shape.task_header:
+                errors.append(LocatedError(SourceLocation((authored / "tasks.md").as_posix(), header[1]),
+                                           "common pack: the first table's header row differs from the template's; copy it exactly."))
 
-    rows = read_task_rows(tasks, shape.task_header) if tasks is not None else ()
-    # Legacy template references only recognized IDs beginning with a letter.
-    # Report consumers and the starter also accept numeric-leading IDs.
-    ids = Counter(row.task_id for row in rows if row.well_formed and row.task_id is not None
-                  and (strict_tasks or row.task_id[0].isalpha()))
-    if strict_tasks:
-        errors.extend(_task_contract_errors(rows, (authored / "tasks.md").as_posix(), ids))
+        rows = read_task_rows(tasks, shape.task_header) if tasks is not None else ()
+        # Legacy template references only recognized IDs beginning with a letter.
+        # Report consumers and the starter also accept numeric-leading IDs.
+        ids.update(row.task_id for row in rows if row.well_formed and row.task_id is not None
+                   and (strict_tasks or row.task_id[0].isalpha()))
+        if strict_tasks:
+            errors.extend(_task_contract_errors(rows, (authored / "tasks.md").as_posix(), ids))
+    seen = set()
     for requirement in manifest.documents:
-        name = requirement.path
+        name = PurePosixPath(source.path).name if requirement.path == "." else requirement.path
+        if name in seen:
+            errors.append(LocatedError(source, f"template {manifest.name}: duplicate document path {name!r}"))
+            continue
+        seen.add(name)
         text = document(name, False)
         if text is None:
             continue
@@ -842,7 +985,7 @@ def _pack_errors(workspace: Workspace, source: SourceLocation,
 def check_pack_shape(workspace: Workspace, records: RecordBatch | Iterable[Record], *,
                      base: str | None = None, package_root: Path = PACKAGE_ROOT,
                      base_packs: Mapping[RecordRef, BasePack] | None = None) -> list[str]:
-    """Check starter packs, explicit opt-ins and new packs.
+    """Check explicit record selections, starter packs and new project packs.
 
     Compact kinds using Otto's common pack follow the starter task contract
     even in a snapshot. Workspace-owned common packs and legacy declarations
@@ -851,9 +994,10 @@ def check_pack_shape(workspace: Workspace, records: RecordBatch | Iterable[Recor
     A supplied base_packs is the complete prior inventory from a fixture or
     trusted adapter. In PR context the Git revision must still be available.
     """
-    kinds = {kind.name for kind in workspace.record_kinds if kind.pack}
-    packs = tuple(record for record in (records.records if isinstance(records, RecordBatch) else records)
-                  if record.ref.kind in kinds)
+    kinds = {kind.name: kind for kind in workspace.record_kinds}
+    current = records.records if isinstance(records, RecordBatch) else tuple(records)
+    packs = tuple(record for record in current
+                  if record.ref.kind in kinds and kinds[record.ref.kind].pack)
     errors: list[LocatedError] = []
     try:
         commit = _base_commit(workspace.root, base) if base is not None else None
@@ -868,12 +1012,36 @@ def check_pack_shape(workspace: Workspace, records: RecordBatch | Iterable[Recor
     except LocatedError as exc:
         return [str(exc)]
 
+    template_kinds = {manifest.kind for manifest in templates.values()}
     selected = []
-    for record in packs:
+    for record in current:
+        kind = kinds.get(record.ref.kind)
+        if kind is None:
+            continue
         try:
-            text = _read_source(workspace, record.source.path)
-            source = SourceLocation(record.source.path, _h1(text))
-            selection = _selection(text, source)
+            if kind.pack and kind.name == "project":
+                # Legacy projects diagnose even a fenced or body-only selector.
+                text = _read_source(workspace, record.source.path)
+                source = SourceLocation(record.source.path, _h1(text))
+                selection = _selection(text, source)
+            else:
+                # Leave unrelated records alone in workspaces with no template
+                # for this kind. Still diagnose an explicit wrong-kind selection.
+                if (not kind.pack and kind.name not in template_kinds
+                        and kind.template_field not in record.fields):
+                    continue
+                source = record.source
+                selection = _record_selection(workspace, kind, record)
+            if selection is None:
+                if not kind.pack:
+                    continue
+                # A pre-existing pack declaration still opts into the common
+                # shape when it has no explicit record template.
+                selection = TemplateSelection("standard", False, source)
+            if selection.explicit and kind.name != "project":
+                manifest = _selected_manifest(templates, selection.name, kind.name, selection.location)
+                errors.extend(_record_errors(workspace, source, manifest))
+                continue
             previous = history.get(record.ref) if history is not None else None
             if not selection.explicit and previous is not None:
                 old = _selection(previous.text, SourceLocation(previous.path, _h1(previous.text)))
@@ -884,9 +1052,8 @@ def check_pack_shape(workspace: Workspace, records: RecordBatch | Iterable[Recor
                 and "pack_templates" not in workspace.paths
             )
             if strict_tasks or selection.explicit or (history is not None and previous is None):
-                if selection.name not in templates:
-                    _error(selection.location, f"unknown project template {selection.name!r}")
-                selected.append((source, templates[selection.name], strict_tasks))
+                manifest = _selected_manifest(templates, selection.name, "project", selection.location)
+                selected.append((source, manifest, strict_tasks))
         except LocatedError as exc:
             errors.append(exc)
 
@@ -897,8 +1064,8 @@ def check_pack_shape(workspace: Workspace, records: RecordBatch | Iterable[Recor
             errors.append(exc)
         else:
             for source, manifest, strict_tasks in selected:
-                errors.extend(_pack_errors(workspace, source, manifest, shape,
-                                           strict_tasks=strict_tasks))
+                errors.extend(_record_errors(workspace, source, manifest, shape,
+                                             strict_tasks=strict_tasks))
     errors.sort(key=lambda error: (error.source.path, error.source.line, error.message))
     return [str(error) for error in errors]
 
@@ -971,9 +1138,7 @@ def project_template_files(workspace: Workspace, template: str = "standard", *,
             ord(char) < 32 or ord(char) == 127 for char in title):
         raise ValueError("project title must be a nonempty single line")
     inventory = discover_templates(workspace, package_root=package_root)
-    if not isinstance(template, str) or template not in inventory:
-        _error(SourceLocation("otto.toml", 1), f"unknown project template {template!r}")
-    manifest = inventory[template]
+    manifest = _selected_manifest(inventory, template, "project", SourceLocation("otto.toml", 1))
     shape = common_shape(workspace, package_root=package_root)
     owner, directory, _ = _common_source(workspace, package_root)
     installed = Path(package_root).resolve()

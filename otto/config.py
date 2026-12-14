@@ -301,6 +301,11 @@ class RecordKind:
     def field_bindings(self) -> Mapping[str, FieldBinding]:
         return MappingProxyType({binding.name: binding for binding in self.fields})
 
+    @property
+    def template_field(self) -> str:
+        """Use the reader's field spelling for a record template selection."""
+        return "template" if self.reader == "frontmatter" else "Template"
+
 
 @dataclass(frozen=True)
 class Pin:
