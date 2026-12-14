@@ -760,3 +760,47 @@ def register_transitions(workspace):
                    arguments=_arguments(QUALIFICATION_ARGS),
                    guards=(Guard("exact-qualification", inspect_qualification),)),
     )
+
+
+def release_handover_readiness(host_schedules, dispatch_custody):
+    """Build a read-only release handover readiness report across host schedules
+    and dispatch custody (#337).
+
+    Returns a dict with ``ready`` (bool), ``transferable`` (list), ``holds``
+    (list of ``{"item", "reason", "holder"}``), and ``spent_sends`` (list).
+    """
+    holds = []
+    transferable = []
+    spent_sends = []
+    custody_by_id = {
+        str(c.get("id")): c for c in (dispatch_custody or ()) if isinstance(c, dict) and c.get("id")
+    }
+    for sched in host_schedules or ():
+        if not isinstance(sched, dict):
+            continue
+        item_id = str(sched.get("id") or sched.get("duty") or "").strip()
+        if not item_id:
+            continue
+        custody = custody_by_id.get(item_id, {})
+        if custody.get("spent"):
+            spent_sends.append(item_id)
+        if sched.get("pending_decision"):
+            holds.append({
+                "item": item_id,
+                "reason": "pending_decision",
+                "holder": custody.get("holder") or sched.get("owner") or "unknown",
+            })
+        elif custody.get("active_writer"):
+            holds.append({
+                "item": item_id,
+                "reason": "active_predecessor_writer",
+                "holder": custody.get("active_writer"),
+            })
+        else:
+            transferable.append(item_id)
+    return {
+        "ready": len(holds) == 0,
+        "transferable": transferable,
+        "holds": holds,
+        "spent_sends": spent_sends,
+    }
