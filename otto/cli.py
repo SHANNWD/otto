@@ -1668,10 +1668,9 @@ def _dispatch(args, workspace) -> int:
 
 
 def _guidance(args) -> int:
-    from dataclasses import replace
     from .skills.documents import discover_documents, document_provenance, _lookup, qualified_source_target
-    from .skills.builder import _rewrite_links
-    from .workstreams import render_role_document
+    from .skills.builder import _real_anchors
+    from .workstreams import guidance_uses, render_guidance, selected_settings
 
     config = load_skill_config(args.root)
     inventory = discover_documents(args.root, config, include_replaced=True)
@@ -1683,19 +1682,42 @@ def _guidance(args) -> int:
             for record in records:
                 status = "effective" if record["effective"] else "replaced"
                 print(f"{record['id']} [{status}; {record['kind']}] — {record['title']}")
+                if record["replaces"]:
+                    print(f"  Masks {record['replaces']} at SHA-256 {record['masked_sha256']}")
         return 0
-    # Supporting Markdown resources linked by a guidance document are
-    # readable through the same explicit origin and contained target rule.
+    # Follow the same qualified links emitted by roles and workstreams.
     from urllib.parse import unquote
-    identity = (args.identity if any(doc.canonical_id == args.identity for doc in inventory)
-                else unquote(args.identity))
+    address, separator, fragment = args.identity.partition("#")
+    identity, query, mode = address.partition("?")
+    identity, fragment = unquote(identity), unquote(fragment)
+    if query:
+        if identity != "otto:settings" or mode != "effective" or not fragment:
+            raise ValueError(f"unknown guidance link {args.identity!r}")
+        setting = selected_settings(args.root).get(fragment)
+        if setting is None:
+            raise ValueError(f"unknown selected setting {fragment!r}")
+        if args.json:
+            print(json.dumps({"id": args.identity, **asdict(setting)}, indent=2))
+        else:
+            print(f"{fragment} — {setting.value} {setting.unit} from {setting.source}")
+            print(f"Default {setting.default} {setting.unit} from {setting.default_source}")
+            print(f"Guidance for {setting.consumer}. Actual schedules require a run binding.")
+        return 0
     if ":resource/" in identity and not any(doc.canonical_id == identity for doc in inventory):
         from hashlib import sha256
-        target = qualified_source_target(inventory, identity)
-        if not target.is_file() or target.suffix.lower() != ".md":
-            raise ValueError(f"guidance show needs a Markdown resource: {identity}")
+        target = qualified_source_target(inventory, identity, workspace=(
+            f"workspace:{config.workspace_name}", args.root))
+        allowed = target.suffix.lower() == ".md"
+        if target.suffix == ".toml":
+            # Only follow declaration backlinks, never arbitrary TOML files.
+            uses = guidance_uses(args.root, config, inventory)
+            allowed = any(use.source == identity for rows in uses.values() for use in rows)
+        if not target.is_file() or not allowed:
+            raise ValueError(f"guidance show needs a Markdown resource or linked declaration: {identity}")
         raw = target.read_bytes()
         source = raw.decode("utf-8")
+        if separator and fragment not in _real_anchors(source):
+            raise ValueError(f"missing heading in {args.identity}")
         origin, path = identity.split(":resource/", 1)
         record = {"id": identity, "origin": origin, "path": path, "kind": "resource",
                   "content_sha256": sha256(raw).hexdigest(), "source": source}
@@ -1707,12 +1729,11 @@ def _guidance(args) -> int:
             print(source, end="" if source.endswith("\n") else "\n")
         return 0
     doc = _lookup(inventory, identity)
-    effective = tuple(item for item in inventory if item.effective)
-    # Keep both the authored source and the derived role view available. Links
-    # are resolved from the actual source before rendering cross-origin IDs.
+    # Keep the authored source separate from generated navigation.
     original = doc.source_text
-    portable = _rewrite_links(doc, doc.root, portable=True, inventory=inventory)
-    body = render_role_document(replace(doc, body=portable), effective)
+    body = render_guidance(doc, inventory, args.root, config, portable=True)
+    if separator and fragment not in _real_anchors(body):
+        raise ValueError(f"missing heading in {args.identity}")
     if args.json:
         print(json.dumps({**document_provenance(doc), "source": original,
                           "body": body}, ensure_ascii=False, indent=2))
