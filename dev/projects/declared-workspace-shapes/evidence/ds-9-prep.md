@@ -19,3 +19,7 @@ Dispatcher rehearsal, disposable copies only. No live Marketing write, no pin ch
 ## Limits / next step
 
 Rehearsal only. The DS-9 adoption PR reruns this against the exact released v0.5.0 before opening; landing stays with the Marketing owner. Todo: PR #348 slice held on pinned leg until 0.5.0 publication/pin.
+
+## Six original Marketing tests (added 13 December 2026, orchestrator ASK)
+
+`tests/test_made_with_astrid_posts.py` (6 tests) run on both disposable copies, old venv / candidate venv respectively, command `python -m unittest tests.test_made_with_astrid_posts -v` from copy root: OLD side exit 0, Ran 6 tests OK. CANDIDATE side (old provider disabled): exit 1, Ran 1 test FAILED (errors=1) — loader ModuleNotFoundError (`scripts.workspace` deleted in candidate copy by design). The six tests import and call the old provider internals, so as written they cannot run against the candidate; DS-9 adoption must repoint/rewrite them to the candidate adapter/front doors. Front-door equivalents proved in the rehearsal above: candidate check/generate clean + 17/17 parity + stale refusal + revert 17/17.
