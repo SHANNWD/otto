@@ -671,6 +671,34 @@ class HostLimit(unittest.TestCase):
         self.assertEqual(dev.shared_capacity(3, rows), {"limit": 3, "occupied": 2, "available": 1})
 
 
+class PacketTestNames(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name).resolve()
+        git(self.repo, "init", "-q", "-b", "main")
+        commit(self.repo, "tests/test_top.py", "")
+        self.base = commit(self.repo, "tests/skills/test_inherited_guidance.py", "")
+
+    def check(self, tests, paths=("tests/test_top.py",)):
+        dev.check_test_names(self.repo, self.base, tests, list(paths))
+
+    def test_names_that_import_under_the_proof_loader_pass(self):
+        self.check(["test_top", "test_top.Case.test_one", "skills.test_inherited_guidance.Case"])
+
+    def test_a_module_the_author_may_add_passes(self):
+        self.check(["test_new.Case"], paths=("tests/test_new.py",))
+
+    def test_a_nested_module_named_by_its_stem_is_refused_with_its_import_name(self):
+        with self.assertRaisesRegex(ValueError, "test_inherited_guidance does not import"
+                                    ".*did you mean skills.test_inherited_guidance$"):
+            self.check(["test_inherited_guidance"])
+
+    def test_a_missing_module_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "test_absent does not import from tests/ or the root$"):
+            self.check(["test_absent"])
+
+
 class CheckpointSource(unittest.TestCase):
     def test_launch_checkpoint_runs_this_controllers_copy_in_the_coordinator(self):
         args = Namespace(role="templates-dispatcher", state_dir=Path("/state"), session="s",
