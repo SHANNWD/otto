@@ -842,6 +842,23 @@ class Supersede(unittest.TestCase):
             self.run_it()
 
 
+class ProofGateConfig(unittest.TestCase):
+    def tearDown(self):
+        dev.dispatch_workspace.PROOF_GATE = None
+
+    def test_host_json_sets_the_gate(self):
+        self.assertIsNone(dev.configure_proof_gate({}))
+        gate = dev.configure_proof_gate({"proof_lock": "~/x/proof.flock", "proof_min_free_gib": 15,
+                                         "proof_lock_wait_min": 30})
+        self.assertIs(dev.dispatch_workspace.PROOF_GATE, gate)
+        self.assertEqual((gate.lock, gate.min_free_bytes, gate.wait_seconds),
+                         (Path("~/x/proof.flock").expanduser(), 15 * 2**30, 1800))
+        for bad in ({"proof_lock": ""}, {"proof_lock": 1}, {"proof_lock": "l", "proof_min_free_gib": -1},
+                    {"proof_lock": "l", "proof_lock_wait_min": True}):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid proof gate"):
+                dev.configure_proof_gate(bad)
+
+
 class RepairBranch(unittest.TestCase):
     def test_packet_may_base_on_its_own_repair_branch_only(self):
         p = dict(project="task-dispatch-and-flow", row="TD-5a")
