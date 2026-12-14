@@ -19,6 +19,7 @@ if __name__ == "__main__":
 
 from otto.dispatch_reserved import HandoffIndex, Reservation, ReservedDispatch
 from otto.dispatch_workers import Permit, dispatch_pass, inspect_handoffs, run_cli
+from otto import dispatch_workspace
 from otto.dispatch_workspace import WorkspaceError, _git
 from otto.templates import read_task_rows
 from scripts import otto_dev_trial as trial
@@ -144,15 +145,23 @@ def task_closed(coord, role, task, p):
     return task not in open_tasks or bool(card and card.progress_closed)
 
 
+def integration_branch(p):
+    """Where a proved head lands. A repair branch only preserves the red head:
+    its candidate integrates where the card's own work does, on the Templates
+    project branch for those projects and on main otherwise."""
+    if p["branch"] != repair_branch(p):
+        return p["branch"]
+    return "project/" + p["project"] if p["project"] in _OVERRIDABLE else "main"
+
+
 def landed_on_branch(coord, p, head, body):
     """The proved head must be on the base branch. A Templates card whose author
     work was re-recorded on its project branch may instead name that commit in
     its RELEASE as "Landed <sha>": it must be on the branch, be the recorded
     author work for this card, and the card must be ticked there."""
-    branch = "origin/" + p["branch"]
+    branch = "origin/" + integration_branch(p)
     try:
-        _git(coord, "merge-base", "--is-ancestor", head,
-             "origin/main" if p["branch"] == repair_branch(p) else branch)
+        _git(coord, "merge-base", "--is-ancestor", head, branch)
         return
     except WorkspaceError:
         if p["project"] not in _OVERRIDABLE:
@@ -407,6 +416,24 @@ _TM2_FRESH = {"cbc2be8231b88bdbad586bff8c318a3be1f81811c7e3de16658aff29d8308a34"
 
 
 _OVERRIDABLE = {"organisation-templates", "software-development-template"}
+
+
+def configure_proof_gate(cfg):
+    """host.json "proof_lock" serialises every proof on this host, launch and
+    reprove alike, with the lock that manual suites take through
+    scripts/proof_lock.py; "proof_min_free_gib" refuses a proof below that free
+    disk. Without "proof_lock" proofs run as before."""
+    lock = cfg.get("proof_lock")
+    if lock is None:
+        dispatch_workspace.PROOF_GATE = None
+        return None
+    floor, wait = cfg.get("proof_min_free_gib", 0), cfg.get("proof_lock_wait_min", 120)
+    require(isinstance(lock, str) and lock.strip() and all(
+        isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 for v in (floor, wait)),
+        "invalid proof gate in host.json")
+    dispatch_workspace.PROOF_GATE = dispatch_workspace.ProofGate(
+        Path(lock).expanduser(), int(floor * 2**30), wait * 60)
+    return dispatch_workspace.PROOF_GATE
 
 
 def route_overrides(cfg):
@@ -670,6 +697,7 @@ def main():
         author_command(author_binding(p, digest, live), now=datetime.now(timezone.utc))
         return {"packet_sha256": digest}
     cfg = json.loads((host / "host.json").read_text())
+    configure_proof_gate(cfg)
     root = Path(cfg["root"])
     args.state_dir = root / "control"
     if args.control is not None:

@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from otto.dispatch_workspace import WorkspaceError, prepare_workspace
+import fcntl
+
+from otto import dispatch_workspace
+from otto.dispatch_workspace import ProofGate, WorkspaceError, held, prepare_workspace
 
 
 def git(root, *args):
@@ -164,6 +167,38 @@ assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() 
         self.assertIn("visible failure", log.read_text())
         workspace.prove(sha, ("src",), python("print('ok')"))
         self.assertFalse(log.exists())
+
+    def test_proof_waits_for_the_host_lock_and_free_disk(self):
+        workspace = self.prepare()
+        sha = commit(self.path)
+        lock = workspace.path.parent / "proof.flock"
+        gate = ProofGate(lock, 0, wait_seconds=0.2, poll_seconds=0.05)
+        with patch.object(dispatch_workspace, "PROOF_GATE", gate):
+            with open(lock, "a") as other:
+                fcntl.flock(other, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(WorkspaceError, "still held"):
+                    workspace.prove(sha, ("src",), python("print('ok')"))
+            workspace.prove(sha, ("src",), python("print('ok')"))
+        with patch.object(dispatch_workspace, "PROOF_GATE", ProofGate(lock, 2**62)):
+            with self.assertRaisesRegex(WorkspaceError, "below the proof floor"):
+                workspace.prove(sha, ("src",), python("raise SystemExit('must not run')"))
+        self.assertFalse((workspace.path.parent / f"proof-{sha[:12]}.log").exists())
+        with held(ProofGate(lock, 0, wait_seconds=0), workspace.path.parent):
+            self.assertIn(f"pid {os.getpid()}", lock.read_text())
+        self.assertEqual(lock.read_text(), "")
+
+    def test_manual_suite_takes_the_same_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock = Path(tmp) / "proof.flock"
+            script = Path(__file__).resolve().parents[1] / "scripts" / "proof_lock.py"
+            run = lambda *extra: subprocess.run([sys.executable, str(script), str(lock), *extra, "--",
+                                                 sys.executable, "-c", "raise SystemExit(3)"],
+                                                capture_output=True, text=True)
+            self.assertEqual(run().returncode, 3)
+            with held(ProofGate(lock, 0, wait_seconds=0), Path(tmp)):
+                busy = run("--wait-min", "0")
+            self.assertNotEqual(busy.returncode, 3)
+            self.assertIn("still held", busy.stderr)
 
     def test_moving_author_and_source_during_proof(self):
         workspace = self.prepare()

@@ -5,6 +5,7 @@ writer exclusion, and chooses trusted proof commands. Clones isolate files,
 not processes. No network refresh, publication or implicit worker cleanup.
 """
 from collections.abc import Mapping
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import math
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 
 
 class WorkspaceError(ValueError):
@@ -20,6 +22,55 @@ class WorkspaceError(ValueError):
 
 class DestinationMoved(WorkspaceError):
     """The destination changed before or after a successful proof command."""
+
+
+@dataclass(frozen=True)
+class ProofGate:
+    """One proof at a time on a host, with free disk to spare.
+
+    lock is a file every proof on the host locks (flock) for its whole run;
+    a person's manual suite takes the same lock through scripts/proof_lock.py.
+    """
+    lock: Path
+    min_free_bytes: int = 0
+    wait_seconds: float = 7200
+    poll_seconds: float = 15
+
+
+PROOF_GATE: ProofGate | None = None
+
+
+@contextmanager
+def held(gate: ProofGate, disk: Path):
+    """Hold the host's proof lock, then require the free-disk floor on disk."""
+    import fcntl  # POSIX hosts only; nothing else in this module needs it.
+    gate.lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(gate.lock, "a+") as handle:
+        deadline = time.monotonic() + gate.wait_seconds
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    handle.seek(0)
+                    holder = handle.read().strip() or "unknown holder"
+                    raise WorkspaceError(f"proof lock {gate.lock} still held by {holder}") from None
+                time.sleep(gate.poll_seconds)
+        try:
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"pid {os.getpid()} since {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
+            handle.flush()
+            free = shutil.disk_usage(disk).free
+            if free < gate.min_free_bytes:
+                raise WorkspaceError(f"free disk {free / 2**30:.1f} GiB is below the proof floor "
+                                     f"{gate.min_free_bytes / 2**30:.1f} GiB")
+            yield
+        finally:
+            handle.seek(0)
+            handle.truncate()
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _environment(extra=None):
@@ -170,7 +221,8 @@ class Workspace:
         # Keep a failed proof's output beside the worker clone, so the exact
         # failure is visible without replicating the stripped environment.
         log = self.path.parent / f"proof-{head_sha[:12]}.log"
-        with TemporaryDirectory(dir=self.path.parent, prefix="proof-") as directory:
+        with (held(PROOF_GATE, self.path.parent) if PROOF_GATE else nullcontext()), \
+                TemporaryDirectory(dir=self.path.parent, prefix="proof-") as directory:
             proof = Path(directory)
             _clone(self.path, proof, self.task_branch)
             _git(proof, "checkout", "--detach", head_sha)
