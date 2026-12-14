@@ -14,7 +14,9 @@ import sys
 
 HERE = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
-    sys.path[:0] = [str(HERE)]
+    # An installed controller keeps the otto package in lib/, as
+    # otto_dev_dispatch.py does; a checkout keeps it at the root.
+    sys.path[:0] = [str(HERE / "lib"), str(HERE)]
 
 from otto.dispatch_workspace import ProofGate, held  # noqa: E402
 

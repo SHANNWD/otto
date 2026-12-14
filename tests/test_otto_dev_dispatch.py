@@ -842,6 +842,53 @@ class Supersede(unittest.TestCase):
             self.run_it()
 
 
+class TemplatesSupersede(Supersede):
+    """TM-2.1's row exists only on project/organisation-templates (#134/7689550979)."""
+    HEAD = "d" * 40
+    P = dict(project="organisation-templates", row="TM-2.1")
+
+    def setUp(self):
+        super().setUp()
+        self.row = dict(self.row)
+        for name in ("release_pair",):
+            stop, release = dev.release_pair()
+            stop = dict(stop, body=stop["body"].replace("task-dispatch-and-flow/TD-5a",
+                                                        "organisation-templates/TM-2.1"))
+            self.enterContext(patch.object(dev, name, return_value=(stop, release)))
+        self.enterContext(patch.object(dev, "observe", return_value={
+            "open_tasks": [], "main": "m" * 40, "tips": {"134": "u/rel"}}))
+        self.refs = {"main": "m" * 40, "repair/organisation-templates/TM-2.1": self.HEAD}
+        self.cards = self.enterContext(patch("scripts.otto_dev_eligibility._cards",
+                                             return_value={"TM-2.1": Namespace(progress_closed=False)}))
+        self.job.choice.task = "t/TM-2.1"
+        self.job.permit.task_branch = "task/organisation-templates/TM-2.1"
+
+    def run_it(self):
+        return dev.supersede(self.job, "agent", Namespace(role="templates-dispatcher"),
+                             Path("/c"), 134, {}, "d", self.P)
+
+    def test_closes_a_preserved_red_attempt(self):
+        self.assertEqual(self.run_it()["head_preserved_on"], "repair/organisation-templates/TM-2.1")
+        self.assertEqual(self.evidence, ("u/stop", "u/rel"))
+
+    def test_refusals(self):
+        self.refs["repair/organisation-templates/TM-2.1"] = "e" * 40
+        with self.assertRaisesRegex(ValueError, "not preserved"):
+            self.run_it()
+
+    def test_ticked_or_missing_project_row_is_not_open(self):
+        for cards in ({"TM-2.1": Namespace(progress_closed=True)}, {}):
+            with self.subTest(cards=cards), self.assertRaisesRegex(ValueError, "reconcile current project"):
+                self.cards.return_value = cards
+                self.run_it()
+
+    def test_other_projects_still_read_main(self):
+        self.assertFalse(dev.task_open(Path("/c"), "t/TD-5a", dict(project="task-dispatch-and-flow", row="TD-5a"),
+                                       {"open_tasks": []}))
+        self.assertTrue(dev.task_open(Path("/c"), "t/TD-5a", dict(project="task-dispatch-and-flow", row="TD-5a"),
+                                      {"open_tasks": ["t/TD-5a"]}))
+
+
 class ProofGateConfig(unittest.TestCase):
     def tearDown(self):
         dev.dispatch_workspace.PROOF_GATE = None

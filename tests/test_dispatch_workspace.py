@@ -1,6 +1,7 @@
 """Dispatch author and proof isolation with real, disposable local Git repositories."""
 from concurrent.futures import ThreadPoolExecutor
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -199,6 +200,19 @@ assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() 
                 busy = run("--wait-min", "0")
             self.assertNotEqual(busy.returncode, 3)
             self.assertIn("still held", busy.stderr)
+
+    def test_installed_lock_tool_finds_otto_in_lib(self):
+        # The custodian installs the wheel into lib/ beside scripts/ (#131/7689745178).
+        repo = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            install = Path(tmp) / "otto-install"
+            (install / "scripts").mkdir(parents=True)
+            (install / "scripts" / "proof_lock.py").write_bytes((repo / "scripts" / "proof_lock.py").read_bytes())
+            shutil.copytree(repo / "otto", install / "lib" / "otto")
+            result = subprocess.run([sys.executable, "-I", str(install / "scripts" / "proof_lock.py"),
+                                     str(Path(tmp) / "proof.flock"), "--", sys.executable, "-c", "raise SystemExit(4)"],
+                                    capture_output=True, text=True, cwd=tmp)
+            self.assertEqual(result.returncode, 4, result.stderr)
 
     def test_moving_author_and_source_during_proof(self):
         workspace = self.prepare()

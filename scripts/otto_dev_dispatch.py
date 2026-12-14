@@ -145,6 +145,19 @@ def task_closed(coord, role, task, p):
     return task not in open_tasks or bool(card and card.progress_closed)
 
 
+def task_open(coord, task, p, status):
+    """A Templates card's row lives on its project branch until its slice lands
+    on main (#133/7679140637), so it is open while unticked there
+    (#134/7689550979). Other cards are open on main."""
+    if task in status["open_tasks"]:
+        return True
+    if p["project"] not in _OVERRIDABLE:
+        return False
+    from scripts.otto_dev_eligibility import _cards
+    card = _cards(coord, p["project"]).get(p["row"])
+    return card is not None and not card.progress_closed
+
+
 def integration_branch(p):
     """Where a proved head lands. A repair branch only preserves the red head:
     its candidate integrates where the card's own work does, on the Templates
@@ -201,7 +214,7 @@ def supersede(job, agent, args, coord, board, reserve, digest, p):
     def cleared(_, row):
         confirm_statement(release, f"Released red attempt {row['head']} after {stop['html_url']}")
         status = observe(coord, args.role)
-        require(job.choice.task in status["open_tasks"] and
+        require(task_open(coord, job.choice.task, p, status) and
                 status["tips"][str(board)] == release["html_url"], "reconcile current project")
         refs = remote_refs(coord, preserved, job.permit.task_branch)
         require(refs.get("main") == status["main"] and refs.get(preserved) == row["head"]
