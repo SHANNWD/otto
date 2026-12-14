@@ -7,10 +7,11 @@ override package manifests. Historical adapters are never imported.
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import errno
 import hashlib
 import html
+import json
 from fnmatch import fnmatchcase
 from functools import cached_property
 import os
@@ -28,7 +29,8 @@ from urllib.parse import quote
 
 from . import __version__, markdown
 from .checks import Context, LINK
-from .config import OrganisationSelection, RecordKind, Workspace, _path_reason, load_workspace, read_declaration
+from .config import (EffectiveSetting, OrganisationSelection, RecordKind, Workspace,
+                     _path_reason, load_workspace, read_declaration)
 from .git import git_result
 from .ids import LocatedError, RecordRef, SourceLocation, identity_from_path
 from .records import Record, RecordBatch, _live_lines, _read_source, load_records
@@ -1236,25 +1238,74 @@ def create_project(workspace: Workspace, folder: str, *, template: str = "standa
 
 
 @dataclass(frozen=True)
+class GuidanceSetting:
+    """A positive quantity for a reader of a named procedure, never a host binding."""
+
+    anchor: str
+    default: int
+    unit: str
+    consumer: str
+    overridable: bool = True
+
+
+@dataclass(frozen=True)
 class OrganisationTemplate:
     version: str
     project_templates: tuple[str, ...]
     starter_paths: tuple[str, ...]
+    settings: tuple[GuidanceSetting, ...] = ()
+    replaceable: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class OrganisationBundle:
+    selection: OrganisationSelection
+    entry: OrganisationTemplate
+    root: Path
+    resources: Mapping[str, str]
+    contents: Mapping[str, str]
+    manifests: Mapping[str, dict]
+
+    def resolve_settings(self, overrides: Mapping) -> Mapping[str, EffectiveSetting]:
+        definitions = {setting.anchor: setting for setting in self.entry.settings}
+        for key in overrides:
+            if key not in definitions or not definitions[key].overridable:
+                raise ValueError(f"unavailable setting override {key!r} in "
+                                 f"{self.selection.name}@{self.selection.version}")
+        result = {}
+        for key, definition in definitions.items():
+            explicit = key in overrides
+            value = overrides.get(key, definition.default)
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"setting {key!r} requires a positive integer in {definition.unit}")
+            origin = f"{self.selection.name}@{self.selection.version}:otto:settings#{key}"
+            result[key] = EffectiveSetting(
+                value, f"otto.toml:organisation.overrides.{key}" if explicit else origin,
+                definition.default, origin, definition.consumer, definition.unit,
+                definition.overridable, explicit)
+        return MappingProxyType(result)
 
 
 # Only the existing Foundation project workflow is ready for selection.
 # Record manifests are dependencies of a bundle, never organisation names.
-ORGANISATION_CATALOGUE = MappingProxyType({
-    "projects": OrganisationTemplate(
-        version="1",
-        project_templates=("standard", "loop"),
-        starter_paths=(
-            "projects/README.md", "agent/triage.md", ".github/ISSUE_TEMPLATE/intake.md",
-            "agent-tests/README.md", "agent-tests/golden-path.md",
-            "agent-tests/cases/start-here.md", "agent-tests/runs/TEMPLATE.md",
-        ),
+_PROJECTS_V1 = OrganisationTemplate(
+    version="1",
+    project_templates=("standard", "loop"),
+    starter_paths=(
+        "projects/README.md", "agent/triage.md", ".github/ISSUE_TEMPLATE/intake.md",
+        "agent-tests/README.md", "agent-tests/golden-path.md",
+        "agent-tests/cases/start-here.md", "agent-tests/runs/TEMPLATE.md",
     ),
-})
+    settings=(
+        GuidanceSetting("check-in-cadence", 60, "minutes", "otto:workstreams/check-in#report-by-role"),
+        GuidanceSetting("status-size", 10, "lines", "otto:workstreams/check-in#report-by-role"),
+    ),
+    replaceable=("otto:workstreams/plan", "otto:workstreams/iterate"),
+)
+ORGANISATION_CATALOGUE = MappingProxyType({"projects": _PROJECTS_V1})
+# Only known, shipped descriptions can interpret an earlier pin. Old package
+# bytes may be supplied for comparison, never as executable catalogue code.
+_HISTORICAL_ENTRIES = MappingProxyType({("projects", "1"): _PROJECTS_V1})
 _STARTER_ROOT = Path(__file__).resolve().parent / "starter"
 _BASE_PATHS = (".gitignore", "otto.toml", "README.md", "agent/start.md",
                "agent/stand-up.md", "gaps/templates/gap.md", "vision.md")
@@ -1267,14 +1318,24 @@ _VISION_PATHS = (
 )
 
 
-def organisation_selection(name: str, *, package_root: Path = PACKAGE_ROOT,
-                           starter_root: Path = _STARTER_ROOT) -> OrganisationSelection:
+def organisation_selection(name: str, *, package_root: Path | None = None,
+                           starter_root: Path | None = None) -> OrganisationSelection:
     """Resolve a shipped name and bind its resources independently of install location."""
+    return organisation_bundle(name, package_root=package_root, starter_root=starter_root).selection
+
+
+def organisation_bundle(name: str, *, package_root: Path | None = None,
+                        starter_root: Path | None = None,
+                        version: str | None = None) -> OrganisationBundle:
     entry = ORGANISATION_CATALOGUE.get(name)
     if entry is None:
         raise ValueError(f"unknown organisation template {name!r}; choose from {', '.join(ORGANISATION_CATALOGUE)}")
-    root = package_root.resolve()
-    starter = starter_root.resolve()
+    if version is not None and version != entry.version:
+        entry = _HISTORICAL_ENTRIES.get((name, version))
+        if entry is None:
+            raise ValueError(f"unavailable pinned organisation {name}@{version}")
+    root = (package_root or PACKAGE_ROOT).resolve()
+    starter = (starter_root or _STARTER_ROOT).resolve()
     resources = {f"starter/{path}": starter / path for path in (*_BASE_PATHS, *entry.starter_paths)}
     for path in ("guidance/stand-up.md", "guidance/operating-contract.md", "guidance/settings.md"):
         resources[path] = root / path
@@ -1287,12 +1348,48 @@ def organisation_selection(name: str, *, package_root: Path = PACKAGE_ROOT,
                                  root, root / "templates", owner_label="package root")
         for path in (manifest.source, manifest.workstream, *(doc.source for doc in manifest.documents)):
             resources[path.relative_to(root).as_posix()] = path
+    consumers = set()
+    for setting in entry.settings:
+        match = re.fullmatch(r"otto:(workstreams/[a-z0-9-]+)#([a-z0-9-]+)", setting.consumer)
+        if not match or not NAME.fullmatch(setting.anchor):
+            raise ValueError(f"invalid guidance setting {setting.anchor!r} or consumer")
+        relative = f"guidance/{match[1]}.md"
+        resources[relative] = root / relative
+        consumers.add(relative)
+    if len({s.anchor for s in entry.settings}) != len(entry.settings):
+        raise ValueError("ambiguous organisation setting")
+
+    # TM-2's projects@1 pin covered exactly the original resource list.
+    # Bind the additional consumers and the complete manifest on new versions.
+    legacy = name == "projects" and entry == _PROJECTS_V1
     digest = hashlib.sha256()
+    identities, contents = {}, {}
     for relative, path in sorted(resources.items()):
         if path.resolve() != path or not path.is_file():
             raise ValueError(f"missing or unsafe organisation resource: {relative}")
-        digest.update(relative.encode("utf-8") + b"\0" + hashlib.sha256(path.read_bytes()).digest())
-    return OrganisationSelection(name, entry.version, digest.hexdigest())
+        raw = path.read_bytes()
+        contents[relative] = raw.decode("utf-8")
+        identity = hashlib.sha256(raw)
+        identities[relative] = identity.hexdigest()
+        if not legacy or relative not in consumers:
+            digest.update(relative.encode("utf-8") + b"\0" + identity.digest())
+    if not legacy:
+        digest.update(json.dumps(asdict(entry), sort_keys=True).encode("utf-8"))
+    defaults = markdown.markdown_heading_anchors(contents["guidance/settings.md"])
+    for setting in entry.settings:
+        procedure, anchor = setting.consumer.removeprefix("otto:").split("#")
+        text = contents[f"guidance/{procedure}.md"]
+        headings = markdown.markdown_heading_anchors(text)
+        section = next((title for level, title, slug in headings if level == 2 and slug == anchor), None)
+        if (not any(level == 2 and slug == setting.anchor for level, _, slug in defaults)
+                or not section or f"(../settings.md#{setting.anchor})" not in markdown.section_by_heading(
+                    text, section)):
+            raise ValueError(f"unavailable setting {setting.anchor!r} or consumer {setting.consumer}")
+    manifests = {key: tomllib.loads(contents[f"templates/{key}/template.toml"])
+                 for key in entry.project_templates}
+    return OrganisationBundle(OrganisationSelection(name, entry.version, digest.hexdigest()), entry, root,
+                              MappingProxyType(identities), MappingProxyType(contents),
+                              MappingProxyType(manifests))
 
 
 _VISION_DECLARATIONS = """
