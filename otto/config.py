@@ -309,6 +309,15 @@ class Pin:
 
 
 @dataclass(frozen=True)
+class OrganisationSelection:
+    """The chosen bundle has its own identity, independent of the Otto pin."""
+
+    name: str
+    version: str
+    sha256: str
+
+
+@dataclass(frozen=True)
 class AdapterRegistration:
     module: str
     records: str | None = None
@@ -364,6 +373,7 @@ class WorkspaceConfig:
     issue_repository: str | None = None
     issue_inventory: tuple[str, ...] | None = None
     dispatch: DispatchRegistration | None = None
+    organisation: OrganisationSelection | None = None
 
     def __post_init__(self):
         if self.issue_inventory is not None:
@@ -974,6 +984,23 @@ class _Validator:
                 self.fail(key + ("tag",), "otto.tag must be nonempty")
         return Pin(commit, tag)
 
+    def organisation(self, raw) -> OrganisationSelection:
+        from .templates import organisation_selection
+
+        key = ("organisation",)
+        fields = ("name", "version", "sha256")
+        self.table(raw, key, fields, fields)
+        name = self.string(raw["name"], key + ("name",))
+        try:
+            selected = organisation_selection(name)
+        except (OSError, ValueError) as exc:
+            self.fail(key + ("name",), str(exc))
+        for field in ("version", "sha256"):
+            value = self.string(raw[field], key + (field,))
+            if value != getattr(selected, field):
+                self.fail(key + (field,), f"organisation {name!r} {field} does not match the installed catalogue")
+        return selected
+
     def export_name(self, value, key: KeyPath) -> str:
         name = self.string(value, key, nonempty=False)
         if not name.isidentifier() or keyword.iskeyword(name):
@@ -1267,7 +1294,7 @@ class _Validator:
         data = self.table(self.data, (), {
             "version", "otto", "workspace", "paths", "ids", "record_kinds", "kinds",
             "relation_kinds", "adapters", "checks", "views", "transitions", "skills", "link_anchors",
-            "issues", "boards", "check_policies", "guidance", "delivery", "dispatch"},
+            "issues", "boards", "check_policies", "guidance", "delivery", "dispatch", "organisation"},
             ("version", "workspace"))
         if type(data["version"]) is not int:
             self.fail(("version",), "version must be an integer")
@@ -1285,6 +1312,7 @@ class _Validator:
             self.fail(key + ("skill_namespace",),
                       "skill namespace must be lowercase kebab-case with a trailing hyphen")
         pin = self.pin(data["otto"]) if "otto" in data else None
+        organisation = self.organisation(data["organisation"]) if "organisation" in data else None
         data = self.compact_kinds(data)
         kinds = self.records(data.get("record_kinds", []))
         ids = self.ids(data.get("ids", {}), kinds)
@@ -1303,6 +1331,7 @@ class _Validator:
         issue_repository, issue_inventory = self.issue_endpoint()
         config = WorkspaceConfig(name, namespace, paths, ids, kinds, relations,
                                  pin, adapters, checks, views, skills,
+                                 organisation=organisation,
                                  link_anchor_target_pattern=pattern,
                                  issue_types=self.vocabulary("issues", issue_types,
                                                              ("repository", "inventory")),

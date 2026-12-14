@@ -1,11 +1,11 @@
 """Command-line entry point for Otto."""
 
 import argparse
+from dataclasses import asdict
 from pathlib import Path
 import sys
 import subprocess
 import re
-import shutil
 import json
 
 from . import __version__, agent_tests, checks, transitions, views
@@ -14,7 +14,7 @@ from .workstreams import render_workstreams, search_workstreams
 from .pipelines import list_pipelines, show_pipeline
 from .skills.builder import build_packages
 from .skills.installer import install_packages
-from .templates import PACKAGE_ROOT
+from .templates import ORGANISATION_CATALOGUE, PACKAGE_ROOT, organisation_selection, workspace_files
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,6 +34,9 @@ def _parser() -> argparse.ArgumentParser:
     new = commands.add_parser("new", help="create a starter workspace")
     new.add_argument("directory", type=Path)
     new.add_argument("--name", help="workspace name (lowercase kebab-case)")
+    new.add_argument("--template", metavar="NAME",
+                     help="select an organisation template (default: none). Shipped: "
+                     + ", ".join(ORGANISATION_CATALOGUE))
     new.add_argument("--without-vision", action="store_true", help="omit the structured vision scaffold")
     new.add_argument("--repo-root", type=Path, help="existing Git repository root for a fresh nested workspace")
     new.add_argument("--pin-commit", help="exact Otto commit for a new workspace declaration")
@@ -985,13 +988,14 @@ def _setup_command(args) -> int:
 
 
 def _new_workspace(directory: Path, name: str | None, *, vision: bool = True,
+                   template: str | None = None,
                    preview_only: bool = False, preview_id: str | None = None,
                    repo_root: Path | None = None, pin_commit: str | None = None,
                    pin_tag: str | None = None, ci: bool = False) -> int:
     """Create a fresh workspace without a checkout or adapter."""
     import os
     import tempfile
-    from .templates import starter_files
+    from .skills.builder import expected_packages
 
     target = _setup_root(directory)
     if name is None:
@@ -1006,21 +1010,34 @@ def _new_workspace(directory: Path, name: str | None, *, vision: bool = True,
     repo = _setup_root(repo_root) if repo_root is not None else target
     if not target.is_relative_to(repo):
         raise ValueError("workspace must be within its repository root")
-    if bool(pin_commit) != bool(pin_tag):
+    selection = organisation_selection(template) if template is not None else None
+    if (pin_commit is None) != (pin_tag is None):
         raise ValueError("supply both --pin-commit and --pin-tag")
-    pin = {"commit": pin_commit, "tag": pin_tag} if pin_commit and pin_tag else None
+    pin = {"commit": pin_commit, "tag": pin_tag} if pin_commit is not None else None
     package = _setup_package(pin, candidate=True)
+    installed = package["installed_vcs_commit"]
+    if installed is not None:
+        if not isinstance(installed, str) or not re.fullmatch(r"[0-9a-f]{40}", installed):
+            raise ValueError("invalid installed Otto commit")
+        if pin and pin_commit != installed:
+            raise ValueError("Otto release pin contradicts the installed VCS commit")
+        pin_commit = installed
     if ci and not package["verified_tag_commit"]:
         raise ValueError("CI setup requires an exact verified release pin")
     if repo != target:
         _setup_source(repo)  # Refuse the wrong Git root before generating.
-    files = dict(starter_files(vision=vision))
+    files = workspace_files(selection, vision=vision)
     files["otto.toml"] = (files["otto.toml"].decode("utf-8")
                           .replace('name = "workspace"', f'name = "{name}"')
                           .replace('skill_namespace = "workspace-"', f'skill_namespace = "{name}-"')
                           .encode("utf-8"))
-    if pin:
-        files["otto.toml"] += (f'\n[otto]\ncommit = "{pin_commit}"\ntag = "{pin_tag}"\n').encode("utf-8")
+    if pin_commit:
+        files["otto.toml"] += f'\n[otto]\ncommit = "{pin_commit}"\n'.encode()
+        if pin_tag:
+            files["otto.toml"] += f'tag = "{pin_tag}"\n'.encode()
+    else:
+        print("Unpinned candidate. Supply --pin-commit and --pin-tag for reproducible creation.",
+              file=sys.stderr)
     # Generate the exact candidate in scratch, without a live skill install.
     # Relative workspace links and absolute package resource links keep their
     # meaning after publication; the scratch directory itself is not recorded.
@@ -1028,15 +1045,16 @@ def _new_workspace(directory: Path, name: str | None, *, vision: bool = True,
         stage = Path(directory).resolve()
         for relative, content in sorted(files.items()):
             _setup_create(stage, relative, content)
-        shutil.copytree(PACKAGE_ROOT / "templates" / "project",
-                        stage / "projects" / "templates" / "project")
         (stage / "otto-version.txt").write_text(__version__ + "\n", encoding="utf-8")
         workspace = load_workspace(stage)
         declared, errors = views.load_views(workspace)
         if errors:
             raise ValueError("; ".join(errors))
         views.sync(stage, declared)
-        build_packages(stage, workspace.skill_config)
+        if selection:
+            build_packages(stage, workspace.skill_config)
+        else:
+            expected_packages(stage, workspace.skill_config)
         proposed_files = {}
         for path in sorted(stage.rglob("*")):
             relative = path.relative_to(stage).as_posix()
@@ -1055,7 +1073,8 @@ def _new_workspace(directory: Path, name: str | None, *, vision: bool = True,
             proposed_files[".github/workflows/otto-workspace.yml"] = _setup_workflow(
                 target.relative_to(repo).as_posix())
         options = dict(owner=None, intake=None, package=package, fresh=True,
-                       context={"name": name, "vision": vision, "owner_go": "not established"})
+                       context={"name": name, "vision": vision, "owner_go": "not established",
+                                "organisation": asdict(selection) if selection else None})
         preview = preview_setup(repo, target, proposed_files, **options)
         if preview_only:
             print(json.dumps(preview, indent=2, sort_keys=True))
@@ -1799,6 +1818,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "new":
             return _new_workspace(args.directory, args.name, vision=not args.without_vision,
+                                  template=args.template,
                                   preview_only=args.preview, preview_id=args.apply,
                                   repo_root=args.repo_root, pin_commit=args.pin_commit,
                                   pin_tag=args.pin_tag, ci=args.ci)
