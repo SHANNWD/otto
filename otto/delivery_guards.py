@@ -745,6 +745,36 @@ def _arguments(names):
     return declare
 
 
+VALID_CARRY_DISPOSITIONS = frozenset({"existing_work", "proposed_change", "deferred", "decision"})
+
+
+def inspect_release_carry_disposition(carries):
+    """Return guard errors for any inherited/carried release work lacking a valid disposition (#359)."""
+    errors = []
+    for idx, item in enumerate(carries or ()):
+        if not isinstance(item, dict):
+            errors.append(f"carry item {idx} must be a mapping")
+            continue
+        name = str(item.get("id") or item.get("title") or f"carry-{idx}").strip()
+        disp = str(item.get("disposition") or "").strip().lower()
+        if disp not in VALID_CARRY_DISPOSITIONS:
+            errors.append(f"inherited work {name!r} has no valid disposition")
+    return errors
+
+
+def _release_carry_guard(workspace, args):
+    raw = getattr(args, "carries", None)
+    if not raw:
+        return []
+    try:
+        carries = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError as exc:
+        return [f"invalid carries JSON: {exc}"]
+    if not isinstance(carries, list):
+        return ["carries must be a JSON list"]
+    return inspect_release_carry_disposition(carries)
+
+
 def register_transitions(workspace):
     # The source graph is read from the advertised commit. Local selected
     # copies are checked for drift, never substituted as the planning source.
@@ -759,4 +789,7 @@ def register_transitions(workspace):
         Transition("delivery-qualification", "Inspect exact candidate and release qualification evidence",
                    arguments=_arguments(QUALIFICATION_ARGS),
                    guards=(Guard("exact-qualification", inspect_qualification),)),
+        Transition("release-transition", "Gate release open, re-scope, or carry-in on inherited work dispositions",
+                   arguments=_arguments(("carries",)),
+                   guards=(Guard("release-carry-disposition", _release_carry_guard),)),
     )
