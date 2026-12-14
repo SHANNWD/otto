@@ -44,13 +44,18 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def repair_branch(p):
+    """A superseded red attempt's preserved head; a repair GO may base on it."""
+    return f"repair/{p['project']}/{p['row']}"
+
+
 def packet(raw, role):
     p = json.loads(raw)
     require(set(p) - {"trial"} == {"project", "row", "route", "branch", "base", "paths", "tests", "prompt"}
             and p["project"] in LANES[role][1]
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", p["row"])
             and p["row"] not in ("R", "RS1") and p["route"] in ("N", "X", "S")
-            and p["branch"] in ("main", "project/" + p["project"])
+            and p["branch"] in ("main", "project/" + p["project"], repair_branch(p))
             and re.fullmatch("[a-f0-9]{40}", p["base"])
             and isinstance(p["prompt"], str) and p["prompt"].strip(), "invalid packet")
     for field, regex in (("paths", r"[\w./-]+"), ("tests", r"test_\w+(?:\.\w+)*")):
@@ -146,7 +151,8 @@ def landed_on_branch(coord, p, head, body):
     author work for this card, and the card must be ticked there."""
     branch = "origin/" + p["branch"]
     try:
-        _git(coord, "merge-base", "--is-ancestor", head, branch)
+        _git(coord, "merge-base", "--is-ancestor", head,
+             "origin/main" if p["branch"] == repair_branch(p) else branch)
         return
     except WorkspaceError:
         if p["project"] not in _OVERRIDABLE:
@@ -161,6 +167,63 @@ def landed_on_branch(coord, p, head, body):
     from scripts.otto_dev_eligibility import _cards
     card = _cards(coord, p["project"]).get(p["row"])
     require(card is not None and card.progress_closed, "card not ticked on the project branch")
+
+
+def supersede(job, agent, args, coord, board, reserve, digest, p):
+    """Close an exited author's red attempt whose exact head is preserved on
+    repair/<project>/<row>, so a repair attempt can start from it under a new GO
+    (#177/7682854624). The task stays open; nothing is accepted or merged."""
+    stop, release = release_pair(job, args, board, reserve, digest)
+    preserved = repair_branch(p)
+
+    def stopped(row):
+        require(row["phase"] == "testing" and row["head"] and not row["integration"],
+                "only a red proof with a recorded head is superseded")
+        match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
+        require(match, "unknown worker identity")
+        confirm_statement(stop, f"Stopped red attempt {row['head']} preserved on {preserved}. "
+                                "Repair continues under a new GO.")
+        try:
+            os.kill(int(match[1]), 0)
+        except ProcessLookupError:
+            return stop["html_url"]
+        raise ValueError("worker PID present, retain custody")
+
+    def cleared(_, row):
+        confirm_statement(release, f"Released red attempt {row['head']} after {stop['html_url']}")
+        status = observe(coord, args.role)
+        require(job.choice.task in status["open_tasks"] and
+                status["tips"][str(board)] == release["html_url"], "reconcile current project")
+        refs = remote_refs(coord, preserved, job.permit.task_branch)
+        require(refs.get("main") == status["main"] and refs.get(preserved) == row["head"]
+                and job.permit.task_branch not in refs, "head not preserved on the project branch")
+        require(_git(job.path, "rev-parse", "refs/heads/" + job.permit.task_branch) == row["head"],
+                "retained head changed")
+        guard(args)
+        return release["html_url"]
+
+    job.reconcile(agent, observe_stopped=stopped, confirm_release=cleared)
+    return dict(superseded=job.choice.grant, task=job.choice.task, head_preserved_on=preserved,
+                release=release["html_url"])
+
+
+def reprove(job, agent, args, store, choice):
+    """Retry the identical proof of an exited author whose adapter proof failed
+    (#134/7682542653). Same head, reply, paths and proof command; no new author."""
+    row, = [r for r in inspect_handoffs(store) if r["operation"] == choice.grant]
+    require(row["phase"] == "testing" and row["head"] and row["reply"] and not row["integration"],
+            "no interrupted proof to retry")
+    match = re.fullmatch(re.escape(agent) + r"-pid-([1-9][0-9]*)", row["launch"] or "")
+    require(match, "unknown worker identity")
+    try:
+        os.kill(int(match[1]), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        raise ValueError("worker PID present, retain custody")
+    job.reconcile(agent, observe_stopped=lambda r: f"reprove-{args.reserve}-pid-{match[1]}-exited")
+    proof = job.prove(agent, row["head"], row["reply"])
+    return dict(reproved=choice.task, head=proof.head)
 
 
 def checkpoint(coord, args, p, *, operation="launch"):
@@ -486,6 +549,11 @@ def execute(args, cfg, store, coord):
         return retire_empty(job, agent, args, coord, board, authority(), digest)
     if args.operation == "park":
         return park_preparation(job, agent, args, coord, board, authority(), digest, p)
+    if args.operation == "supersede":
+        return supersede(job, agent, args, coord, board, authority(), digest, p)
+    if args.operation == "reprove":
+        authority()
+        return reprove(job, agent, args, store, choice)
     if args.operation == "settle":
         reserve = authority()
         event = read_comment(args.release)
@@ -574,7 +642,7 @@ def shared_capacity(limit, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park"))
+    parser.add_argument("operation", choices=("status", "packet", "launch", "settle", "journal", "retire", "park", "reprove", "supersede"))
     parser.add_argument("--role", required=True, choices=LANES)
     parser.add_argument("--packet", type=Path)
     parser.add_argument("--session")

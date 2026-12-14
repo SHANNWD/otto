@@ -749,3 +749,91 @@ class TemplatesLandedOnBranch(unittest.TestCase):
         self.tick.return_value = {"TM-2": Namespace(progress_closed=False)}
         with self.assertRaisesRegex(ValueError, "not ticked"):
             self.check(self.stale, f"Landed {self.landed}")
+
+
+class Reprove(unittest.TestCase):
+    def setUp(self):
+        self.job = Namespace(reconcile=unittest.mock.Mock(),
+                             prove=unittest.mock.Mock(return_value=Namespace(head="h" * 40)))
+        self.args = Namespace(reserve=42)
+        self.choice = Namespace(grant="go-1", task="t/TM-2.1")
+        self.row = dict(operation="go-1", phase="testing", head="h" * 40, reply="local-42-h",
+                        integration=None, launch="agent-pid-999999")
+
+    def run_with(self, row):
+        with patch.object(dev, "inspect_handoffs", return_value=[row]):
+            return dev.reprove(self.job, "agent", self.args, None, self.choice)
+
+    def test_retries_identical_proof_after_the_author_exits(self):
+        with patch.object(dev.os, "kill", side_effect=ProcessLookupError):
+            self.assertEqual(self.run_with(self.row), dict(reproved="t/TM-2.1", head="h" * 40))
+        stopped = self.job.reconcile.call_args.kwargs["observe_stopped"](self.row)
+        self.assertEqual(stopped, "reprove-42-pid-999999-exited")
+        self.job.prove.assert_called_once_with("agent", "h" * 40, "local-42-h")
+
+    def test_refusals(self):
+        with patch.object(dev.os, "kill", return_value=None), \
+                self.assertRaisesRegex(ValueError, "worker PID present"):
+            self.run_with(self.row)
+        for change, reason in ((dict(phase="active"), "no interrupted proof"),
+                               (dict(integration="{}"), "no interrupted proof"),
+                               (dict(launch="other-pid-1"), "unknown worker")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                self.run_with(dict(self.row, **change))
+        self.job.reconcile.assert_not_called()
+
+
+class Supersede(unittest.TestCase):
+    HEAD = "d" * 40
+    P = dict(project="task-dispatch-and-flow", row="TD-5a")
+
+    def setUp(self):
+        self.row = dict(phase="testing", head=self.HEAD, integration=None, launch="agent-pid-999999")
+        stop = {"html_url": "u/stop", "body": "h\n\nStopped red attempt " + self.HEAD +
+                " preserved on repair/task-dispatch-and-flow/TD-5a. Repair continues under a new GO."
+                "\nSigned: x"}
+        release = {"html_url": "u/rel", "body": "h\n\nReleased red attempt " + self.HEAD +
+                   " after u/stop\nSigned: x"}
+        self.refs = {"main": "m" * 40, "repair/task-dispatch-and-flow/TD-5a": self.HEAD}
+        for name, value in (("release_pair", (stop, release)), ("guard", None),
+                            ("observe", {"open_tasks": ["t/TD-5a"], "main": "m" * 40,
+                                         "tips": {"177": "u/rel"}})):
+            self.enterContext(patch.object(dev, name, return_value=value))
+        self.enterContext(patch.object(dev, "remote_refs", side_effect=lambda *a: self.refs))
+        self.enterContext(patch.object(dev, "_git", return_value=self.HEAD))
+        self.kill = self.enterContext(patch.object(dev.os, "kill", side_effect=ProcessLookupError))
+
+        def reconcile(agent, *, observe_stopped, confirm_release):
+            self.evidence = observe_stopped(dict(self.row)), confirm_release(None, dict(self.row))
+        self.job = Namespace(choice=Namespace(task="t/TD-5a", grant="go-1"), path=Path("/w"),
+                             permit=Namespace(task_branch="task/task-dispatch-and-flow/TD-5a"),
+                             reconcile=reconcile)
+
+    def run_it(self):
+        return dev.supersede(self.job, "agent", Namespace(role="transitions-dispatch-manager"),
+                             Path("/c"), 177, {}, "d", self.P)
+
+    def test_closes_a_preserved_red_attempt(self):
+        self.assertEqual(self.run_it()["head_preserved_on"], "repair/task-dispatch-and-flow/TD-5a")
+        self.assertEqual(self.evidence, ("u/stop", "u/rel"))
+
+    def test_refusals(self):
+        for change, reason in ((dict(phase="active"), "red proof"), (dict(head=None), "red proof"),
+                               (dict(launch="x-pid-1"), "unknown worker")):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                self.row = dict(self.row, **change)
+                self.run_it()
+            self.setUp()
+        self.refs["repair/task-dispatch-and-flow/TD-5a"] = "e" * 40
+        with self.assertRaisesRegex(ValueError, "not preserved"):
+            self.run_it()
+        self.kill.side_effect = None
+        with self.assertRaisesRegex(ValueError, "PID present"):
+            self.run_it()
+
+
+class RepairBranch(unittest.TestCase):
+    def test_packet_may_base_on_its_own_repair_branch_only(self):
+        p = dict(project="task-dispatch-and-flow", row="TD-5a")
+        self.assertEqual(dev.repair_branch(p), "repair/task-dispatch-and-flow/TD-5a")
+        self.assertNotEqual(dev.repair_branch(dict(p, row="TD-5b")), dev.repair_branch(p))
