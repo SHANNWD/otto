@@ -41,7 +41,7 @@ from otto.send import (
 from otto.transitions import Effect, invoke
 from test_dispatch_admission import FakePromotionVenue, verified_binding
 from test_dispatch_commands import Authority
-from test_dispatch_events import CASES, FakeProofs, NativeTransport, capacity_receipt
+from test_dispatch_events import CASES, FakeProofs, capacity_receipt
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = "otto-organisations-2026-12"
@@ -97,6 +97,16 @@ class FakePostTransport:
             spec.operation_id, spec.binding_digest, attempt_id, str(native_id),
             f"https://github.com/{spec.workspace}/issues/177#issuecomment-{native_id}")
 
+    def lookup(self, spec, attempt_id, credentials, *, known_id, reconciliation,
+               follow_redirects):
+        matches = [c for c in self.state.native if c["body"] == self.body]
+        if len(matches) != 1:
+            return None
+        native = str(matches[0]["id"])
+        return Confirmation(
+            spec.operation_id, spec.binding_digest, attempt_id, native,
+            f"https://github.com/{spec.workspace}/issues/177#issuecomment-{native}")
+
 
 class State:
     """One faked external world behind the dev workspace's real factory."""
@@ -147,8 +157,11 @@ class State:
              "claim_note": note})
 
     def make_graph(self, *, with_card=True):
+        # Only tasks with a faked card are listed: the state reader's
+        # admission evaluation looks up every graph-listed task, so a
+        # card-less DT-2 listing raised KeyError instead of a refusal.
         tasks = {PROJECT: [TASK] if with_card else [],
-                 "project:declared-transitions": ["task:declared-transitions/DT-2"]}
+                 "project:declared-transitions": []}
         return ScopeGraph("workspace:otto-dev",
                           {"release:dispatch-mechanism": [LANE]},
                           {LANE: [PROJECT, "project:declared-transitions"]},
@@ -177,10 +190,13 @@ class State:
                             tuple(a.provider_author for a in self.actors), ())
 
     # -- external readers -------------------------------------------------
-    def cards(self, invocation):
+    # Named read_* so the instance attributes cards/actors/proofs (the
+    # faked records themselves) do not shadow these methods; delivery.py's
+    # _external() only honours a port value that is callable.
+    def read_cards(self, invocation):
         return CardObservation(self.identity, self.graph, self.cards)
 
-    def actors(self, invocation):
+    def read_actors(self, invocation):
         return self.actors
 
     def board_readers(self, invocation):
@@ -189,7 +205,7 @@ class State:
     def authority(self, invocation):
         return Authority(self.actors, lambda: self.cards)
 
-    def proofs(self, invocation):
+    def read_proofs(self, invocation):
         return ProofPortAdapter(
             self.proofs.evidence, self.proofs.closure,
             lambda inv, repository, run, attempt: self.runs.get((repository, run, attempt)),
@@ -267,8 +283,8 @@ class State:
             DevTransport(list(self.native), 177), scope="td5a-test")
 
     def external(self):
-        return {"cards": self.cards, "actors": self.actors, "boards": self.board_readers,
-                "authority": self.authority, "proofs": self.proofs,
+        return {"cards": self.read_cards, "actors": self.read_actors, "boards": self.board_readers,
+                "authority": self.authority, "proofs": self.read_proofs,
                 "capacity": self.capacity, "command_store": self.store_port,
                 "command_inputs": self.inputs, "projection": self.projection,
                 "promotion": self.promotion, "decision_authority": self.decision_authority,
@@ -383,8 +399,8 @@ class State:
         from otto.dispatch_state import read_dispatch
         from otto.dispatch_ports import DispatchPorts
         ports = DispatchPorts(
-            self.manifest, self.cards, self.actors, self.board_readers,
-            self.authority, self.proofs, self.observe, self.prepare,
+            self.manifest, self.read_cards, self.read_actors, self.board_readers,
+            self.authority, self.read_proofs, self.observe, self.prepare,
             self.capacity_observer(), lambda inv: (), {}, self.extra)
         return read_dispatch(invocation, ports)
 
