@@ -56,7 +56,7 @@ read only the records below.
    `otto-dev.boards`); the lane brief's launch text names the same four
    numbers (175 lane, 131 and 177 projects, 174 Lead).
 6. **Proofs — merged-head receipts in the task tables.** `_DispatchProofs`
-   (binding `otto-dev.proofs`) records the `[MERGED](…)` receipts in both
+   (binding `otto-dev.proofs`) records the `MERGED` receipts in both
    projects' task tables: 15 in `declared-transitions/tasks.md` and 25 in
    `task-dispatch-and-flow/tasks.md`, e.g. TD-7 merged on issue 177
    (`#issuecomment-7593369144`, head `efae1f2`) and DT receipts on issue
